@@ -23,6 +23,7 @@
 
 ## CI·배포
 
+- 날마다 도는 일은 `worker` 컨테이너(`kit_worker`)가 돌린다(감사 기록 1년 파기). 새 주기 일은 앱 `jobs.py` 의 `@periodic`.
 - PR → `pr-check` → 병합 → `release`(이미지 amd64·arm64 → `production` fast-forward) → Jenkins `deploy/deploy.sh`.
 
 ## 규칙

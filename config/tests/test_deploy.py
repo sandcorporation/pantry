@@ -105,6 +105,11 @@ def test_compose_stops_on_an_empty_required_key(tmp_path: Path, missing: str) ->
     assert f"{missing} 가 없다" in run.stderr
 
 
+def test_compose_runs_the_daily_worker() -> None:
+    compose = _read("docker-compose.prod.yml")
+    assert 'command: ["python", "manage.py", "kit_worker", "--id", "pantry-worker"]' in compose
+
+
 def test_deploy_checks_after_migrate() -> None:
     text = _read("deploy/deploy.sh")
     assert text.index("manage.py migrate --noinput") < text.index("manage.py kit_check --deploy")
@@ -113,10 +118,10 @@ def test_deploy_checks_after_migrate() -> None:
 
 _RUNS = [
     ("", 0, 5),
-    ("pull db web", 1, 1),
+    ("pull db web worker", 1, 1),
     ("up -d --wait db", 1, 2),
     ("migrate", 1, 3),
-    ("up -d --wait web", 2, 5),
+    ("up -d --wait web worker", 2, 5),
 ]
 
 

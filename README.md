@@ -14,6 +14,15 @@ make run                  # http://127.0.0.1:8000
 
 로컬에서는 `DJANGO_DEBUG=1`, `DJANGO_SECRET_KEY`, `OIDC_*`, `MCP_RESOURCE` 를 채우고 DB 키는 비워 둔다.
 
+## 날마다 도는 일
+
+| 작업 | 시각(한국) | 일 |
+| --- | --- | --- |
+| `audit.events.purge` | 03:50 | 365일이 지난 감사·보안 기록 삭제 |
+| `mcp.purge_confirm_tokens` | 03:30 | 만료된 확인 토큰 기록 삭제 |
+
+운영 compose 의 `worker` 가 돌린다. 로컬에서 하나만: `uv run --locked python manage.py kit_jobs run audit.events.purge`
+
 ## 주소
 
 | 경로 | 쓰임 |

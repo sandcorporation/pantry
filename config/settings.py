@@ -22,6 +22,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "sandcorp_kit.core",
     "sandcorp_kit.audit",
+    # 날마다 도는 일(`kit_worker`). 감사 기록의 보관 기간 파기를 여기서 돌린다.
+    "sandcorp_kit.jobs",
     "sandcorp_kit.perm",
     "sandcorp_kit.auth",
     "sandcorp_kit.mcp",
@@ -122,7 +124,7 @@ SANDCORP_KIT: dict[str, Any] = {
             "family": {"name": "가족", "scopes": ["pantry.read", "pantry.write"]},
         }
     },
-    "AUDIT": {"TRUSTED_PROXIES": env.items("TRUSTED_PROXIES")},
+    "AUDIT": {"TRUSTED_PROXIES": env.items("TRUSTED_PROXIES"), "RETENTION": "365d"},
     "AUTH": {
         "MODES": ["session", "resource_server"],
         "TRUSTED_ISSUERS": _TRUSTED_ISSUERS,
