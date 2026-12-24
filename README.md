@@ -12,7 +12,7 @@ make migrate
 make run                  # http://127.0.0.1:8000
 ```
 
-로컬에서는 `DJANGO_DEBUG=1`, `DJANGO_SECRET_KEY`, `OIDC_*`, `MCP_RESOURCE` 를 채우고 DB 키는 비워 둔다.
+로컬에서는 `DJANGO_DEBUG=1`, `DJANGO_SECRET_KEY`, `OIDC_*`, `MCP_RESOURCE`, `PRIVACY_*`, `TERMS_*` 를 채우고 DB 키는 비워 둔다.
 
 ## 날마다 도는 일
 
@@ -28,6 +28,7 @@ make run                  # http://127.0.0.1:8000
 | 경로 | 쓰임 |
 | --- | --- |
 | `/` | 로그인·집 만들기·재고 |
+| `/invite/` | 초대 받기. 링크는 `/invite/#<토큰>` |
 | `/kit/auth/social/sandcorp/callback/` | 로그인 콜백(인증 서버에 등록) |
 | `/mcp` | MCP(POST) |
 | `/.well-known/oauth-protected-resource/mcp` | 보호 자원 메타데이터 |
@@ -56,7 +57,8 @@ make run                  # http://127.0.0.1:8000
 | `MCP_RESOURCE` \* | MCP 주소이자 토큰의 `aud` | `https://pantry.example.com/mcp` |
 | `MCP_ALLOWED_ORIGINS` | 브라우저에서 MCP 를 부를 Origin(쉼표) | |
 | `OUTBOUND_ALLOW` | 사설망 주소로 나가는 것을 허용할 대상(쉼표) | |
-| `PRIVACY_URL`, `TERMS_URL` \* | 개인정보처리방침·약관 링크 | `https://example.com/privacy` |
+| `PRIVACY_URL`, `TERMS_URL` \* | 개인정보처리방침·약관 링크. 비면 시작하지 않는다 | `https://example.com/privacy` |
+| `PRIVACY_DATE`, `TERMS_DATE` \* | 두 문서의 게시일(동의와 함께 저장). 날짜 꼴이 아니면 시작하지 않는다 | `2026-01-31` |
 | `BACKUP_STATUS_FILE`, `BACKUP_DESTINATION` \* | 백업 상태 파일과 백업 둘 곳 | |
 
 \* 는 비면 운영 compose 가 멈춘다.

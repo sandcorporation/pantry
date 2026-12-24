@@ -14,7 +14,9 @@ COPY --from=build /opt/venv /opt/venv
 # 이미지에 들어갈 파일은 .dockerignore 허용 목록 한 곳에서만 정한다.
 COPY . ./
 # 운영 이미지에는 dev 의존(pytest 등)이 없다.
-RUN python -c 'import django, sandcorp_kit, config.wsgi' && ! python -c 'import pytest' 2>/dev/null
+# 시작할 때의 설정 검사를 지나게 하는 자리값이다(이 줄에서만).
+RUN PRIVACY_URL=x TERMS_URL=x PRIVACY_DATE=2000-01-01 TERMS_DATE=2000-01-01 \
+    python -c 'import django, sandcorp_kit, config.wsgi' && ! python -c 'import pytest' 2>/dev/null
 RUN useradd --system --uid 10001 app
 USER app
 EXPOSE 8000

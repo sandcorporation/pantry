@@ -17,6 +17,8 @@ TEST_ISSUER = "https://idp.example.test/"
 MCP_RESOURCE = "https://pantry.example.test/mcp"
 PRIVACY_URL = "https://example.test/privacy"
 TERMS_URL = "https://example.test/terms"
+PRIVACY_DATE = "2026-01-02"
+TERMS_DATE = "2026-01-03"
 
 SANDCORP_KIT = {
     **SANDCORP_KIT,

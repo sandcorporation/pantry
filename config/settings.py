@@ -75,8 +75,11 @@ TIME_ZONE = "Asia/Seoul"
 LANGUAGE_CODE = "ko-kr"
 EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
 
+# 동의하는 두 문서. 주소나 게시일이 비었거나 날짜 꼴이 아니면 시작하지 않는다(accounts.legal).
 PRIVACY_URL = env.text("PRIVACY_URL")
 TERMS_URL = env.text("TERMS_URL")
+PRIVACY_DATE = env.text("PRIVACY_DATE")
+TERMS_DATE = env.text("TERMS_DATE")
 
 # ── 로그인: OIDC 발급자 하나 ─────────────────────────────────────────────────
 # 웹 로그인과 MCP 토큰의 발급자는 같은 문자열(`OIDC_ISSUER`)이어야 같은 사람이 같은 사용자가 된다.
@@ -122,7 +125,9 @@ SANDCORP_KIT: dict[str, Any] = {
         "ROLES": {
             "owner": {"name": "집주인"},
             "family": {"name": "가족", "scopes": ["pantry.read", "pantry.write"]},
-        }
+        },
+        # 지금 다른 집에 속한 사람은 초대를 받지 못한다.
+        "INVITE_CHECK": "accounts.invites.refuse_other_home",
     },
     "AUDIT": {"TRUSTED_PROXIES": env.items("TRUSTED_PROXIES"), "RETENTION": "365d"},
     "AUTH": {

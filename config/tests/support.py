@@ -1,13 +1,18 @@
 """시험 도우미: 가짜 인증 서버 하나(웹 로그인과 MCP 토큰)와 MCP 호출."""
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import Client
 from sandcorp_kit.auth.testing import FakeIssuer, FakeOidcIssuer
+from sandcorp_kit.core.context import with_tenant
 from sandcorp_kit.core.models import Membership, Tenant
+from sandcorp_kit.core.principal import SESSION_ISSUER, Principal
+from sandcorp_kit.perm.effective import membership_scopes
 from sandcorp_kit.perm.models import Role, RoleAssignment
 
 ALL_SCOPES = "pantry.read pantry.write pantry.manage"
@@ -84,3 +89,27 @@ def join(user: User, tenant: Tenant, role: str) -> Membership:
 
 def add_args(*names: str) -> dict[str, object]:
     return {"changes": [{"op": "add", "target": "stock", "name": name} for name in names]}
+
+
+@contextmanager
+def at_home(user: User) -> Iterator[Principal]:
+    """웹 요청 안처럼: 그 사람의 집 문맥과 세션 주체."""
+    membership = Membership.objects.select_related("tenant").get(
+        user=user, status=Membership.Status.ACTIVE
+    )
+    with with_tenant(membership.tenant):
+        yield web_principal(user, membership)
+
+
+def web_principal(user: User, membership: Membership | None = None) -> Principal:
+    return Principal(
+        iss=SESSION_ISSUER,
+        sub=str(user.pk),
+        kind="user",
+        via="web",
+        user_id=str(user.pk),
+        tenant_id=None if membership is None else membership.tenant_id,
+        membership_id=None if membership is None else membership.pk,
+        scopes=frozenset() if membership is None else membership_scopes(membership.pk),
+        display=user.get_username(),
+    )

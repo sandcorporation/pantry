@@ -1,14 +1,13 @@
 """집은 활성 멤버십으로 정한다. 한 사람은 집 하나다."""
 
 import threading
-from collections.abc import Generator
 
 import pytest
 from django.db import IntegrityError, connection, transaction
-from django.db.models.signals import pre_save
 from django.test import Client, override_settings
 from sandcorp_kit.core.context import with_tenant
 from sandcorp_kit.core.models import Membership, Tenant
+from sandcorp_kit.perm import invites as kit
 from sandcorp_kit.perm.effective import delegated_scopes, membership_scopes
 from sandcorp_kit.perm.models import RoleAssignment
 
@@ -45,16 +44,16 @@ def test_home_form_says_what_is_wrong() -> None:
 
 
 @pytest.fixture
-def both_making_a_home() -> Generator[None]:
-    """두 요청이 모두 「집 없음」을 본 뒤에야 만들게 세운다."""
+def both_making_a_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    """두 요청이 모두 사용자 행을 잠그기 직전까지 온 뒤에 겨루게 한다."""
     barrier = threading.Barrier(2)
+    lock = kit.lock_user
 
-    def wait(sender: type[Tenant], **_: object) -> None:
+    def meet(user_id: int | str) -> object:
         barrier.wait(timeout=5)
+        return lock(user_id)
 
-    pre_save.connect(wait, sender=Tenant, weak=False, dispatch_uid="both-making")
-    yield
-    pre_save.disconnect(sender=Tenant, dispatch_uid="both-making")
+    monkeypatch.setattr("accounts.homes.lock_user", meet)
 
 
 @pytest.mark.django_db(transaction=True)

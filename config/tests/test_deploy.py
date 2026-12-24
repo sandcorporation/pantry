@@ -94,7 +94,7 @@ def _required() -> list[str]:
 
 
 def test_compose_accepts_a_filled_env(tmp_path: Path) -> None:
-    assert len(_required()) == 15
+    assert len(_required()) == 17
     assert _compose_config(tmp_path, dict.fromkeys(_required(), "x")).returncode == 0
 
 
