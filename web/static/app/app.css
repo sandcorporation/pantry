@@ -1,0 +1,50 @@
+body { word-break: keep-all; overflow-wrap: anywhere; }
+.sc-app { flex-direction: column; min-height: 100dvh; }
+.pt-col { width: 100%; max-width: 72rem; margin-inline: auto; }
+.sc-app-page.pt-col { padding-inline: var(--gutter); gap: var(--space-4); }
+.pt-h2 { font-size: var(--text-base); font-weight: 700; }
+.pt-muted { color: var(--color-muted); }
+.pt-count { font-size: var(--text-sm); font-weight: 400; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.pt-shelf-flags { display: flex; gap: var(--space-3); font-size: 0.8125rem; font-weight: 600; }
+.sc-section-head + .sc-list { border-top: 0; }
+.sc-list > li.pt-li { padding: 0; gap: 0; flex-wrap: nowrap; align-items: stretch; }
+.pt-row { flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; line-height: 1.35; }
+.pt-row-name { flex: 1; min-width: 0; font-size: var(--text-base); }
+.pt-row-name b { color: var(--color-ink); font-weight: 600; margin-right: var(--space-1); }
+.pt-row-name span { font-size: var(--text-sm); color: var(--color-text); white-space: nowrap; }
+.pt-row--out b, .pt-row--out .pt-row-name span { color: var(--color-muted); font-weight: 400; }
+.pt-date { flex-shrink: 0; min-width: 4.1rem; text-align: right; font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pt-date small { font-size: var(--text-xs); color: var(--color-muted); }
+.pt-empty { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-7) 0; }
+
+.pt-solo { width: 100%; max-width: 26rem; margin: 0 auto; padding: var(--space-7) 0; display: grid; gap: var(--space-5); }
+.pt-solo--foot { padding: 0; }
+.pt-form { padding-block: var(--space-3); gap: var(--space-4); }
+.pt-login { padding-top: clamp(4rem, 22vh, 12rem); }
+.pt-login h1 { font-size: var(--text-hero); letter-spacing: -0.03em; }
+.pt-legal { display: flex; gap: var(--space-4); }
+.pt-consent { font-size: var(--text-sm); }
+.pt-mine { font-size: 0.8125rem; color: var(--color-muted); }
+.pt-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* 하나 고르기 */
+.pt-seg { min-width: 0; margin: 0; padding: 0; border: 0; }
+.pt-seg legend { padding: 0; margin-bottom: 0.4rem; }
+.pt-seg-row { display: flex; border: 1px solid var(--color-line-strong); border-radius: var(--radius); }
+.pt-seg label { position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 var(--space-2); text-align: center; color: var(--color-text); cursor: pointer; }
+.pt-seg label + label { border-left: 1px solid var(--color-line); }
+.pt-seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pt-seg label:hover { background: var(--color-tint); }
+.pt-seg label:has(:checked) { background: var(--color-ink); color: var(--color-canvas); font-weight: 600; }
+.pt-seg label:has(:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; z-index: 1; }
+.pt-step { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.pt-step .sc-input { min-width: 0; flex: 1; font-variant-numeric: tabular-nums; }
+.pt-step .pt-unit { flex: 0 1 5.5rem; }
+.pt-below { margin-top: var(--space-2); }
+/* 고른 것에 따라 칸을 연다 (스크립트 없음) */
+.pt-form:not(:has([name="amt"][value="count"]:checked)) .pt-when-count { display: none; }
+.pt-form:has([name="due"][value=""]:checked) .pt-when-due { display: none; }
+
+/* 아래쪽 결과 알림 */
+.pt-dock { position: sticky; bottom: 0; z-index: 6; background: var(--color-canvas); }
+.pt-dock .sc-savebar { position: static; padding: var(--space-2) var(--gutter); }

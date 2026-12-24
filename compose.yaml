@@ -1,0 +1,18 @@
+# 로컬 개발·시험용. 비밀번호는 로컬 전용 가짜 값이다.
+name: pantry-dev
+services:
+  db:
+    image: mirror.gcr.io/library/postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    environment:
+      POSTGRES_USER: pantry
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: pantry
+    ports:
+      - "127.0.0.1:${DEV_DB_PORT:-25432}:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pantry", "-d", "pantry"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

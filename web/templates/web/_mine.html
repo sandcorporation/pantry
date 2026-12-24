@@ -1,0 +1,3 @@
+<form class="pt-mine" method="post" action="{% url 'logout' %}">
+  {% csrf_token %}{% if request.user.email %}<span>{{ request.user.email }} · </span>{% endif %}<button class="pt-link">로그아웃</button>
+</form>

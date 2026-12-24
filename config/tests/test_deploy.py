@@ -1,0 +1,285 @@
+"""배포 점검: 운영 설정은 환경 변수만으로 `kit_check --deploy` 를 지나야 한다."""
+
+import ast
+import importlib
+import os
+import re
+import runpy
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from django.conf import settings
+from django.test import override_settings
+from sandcorp_kit.core import deploy
+
+from config import settings as production_settings
+
+_ROOT: Path = settings.BASE_DIR
+_SETTINGS = _ROOT / "config" / "settings.py"
+_ENV = {
+    "DJANGO_SECRET_KEY": "test-only-" + "abcdefghij" * 5,
+    "DJANGO_ALLOWED_HOSTS": "pantry.example.test",
+    "SECURE_HSTS_SECONDS": "3600",
+    "BACKUP_STATUS_FILE": "/var/lib/example/backup.json",
+    "BACKUP_DESTINATION": "s3://example-bucket/backup",
+}
+_CHECKED = (
+    "DEBUG",
+    "SECRET_KEY",
+    "ALLOWED_HOSTS",
+    "SESSION_COOKIE_SECURE",
+    "CSRF_COOKIE_SECURE",
+    "SECURE_PROXY_SSL_HEADER",
+    "SECURE_HSTS_SECONDS",
+    "SANDCORP_KIT",
+)
+
+
+def test_production_password_hasher_is_not_the_test_one() -> None:
+    """시험용 빠른 해시(MD5)가 운영 설정에 새지 않는다."""
+    hashers = getattr(production_settings, "PASSWORD_HASHERS", None)
+    assert hashers is None or hashers[0] == "django.contrib.auth.hashers.PBKDF2PasswordHasher"
+
+
+def _findings(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> list[str]:
+    for name in (*_ENV, "DJANGO_DEBUG"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    production: dict[str, Any] = runpy.run_path(str(_SETTINGS))
+    values = {name: production[name] for name in _CHECKED if name in production}
+    with override_settings(**values):
+        return [found.name for found in deploy.findings()]
+
+
+def test_production_settings_pass_kit_deploy_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _findings(monkeypatch, _ENV) == []
+    without_backup = {k: v for k, v in _ENV.items() if not k.startswith("BACKUP_")}
+    assert _findings(monkeypatch, without_backup) == ["backup"]
+
+
+def _read(name: str) -> str:
+    return (_ROOT / name).read_text()
+
+
+def _env_example() -> dict[str, str]:
+    listed = _read(".env.example")
+    return dict(line.split("=", 1) for line in listed.splitlines() if re.match(r"[A-Z]", line))
+
+
+def _compose_keys(mark: str = "") -> set[str]:
+    """운영 compose 가 읽는 키. `$${..}` 는 컨테이너 셸 몫이다."""
+    return set(re.findall(rf"(?<!\$)\$\{{([A-Z0-9_]+){mark}", _read("docker-compose.prod.yml")))
+
+
+def test_every_setting_and_compose_key_is_listed_in_env_example() -> None:
+    read = set(re.findall(r'env\.(?:text|flag|items)\("([A-Z0-9_]+)"', _SETTINGS.read_text()))
+    keys = _env_example()
+    assert read | _compose_keys() == set(keys)
+    assert set(keys.values()) == {""}  # 키 이름만 둔다
+
+
+def _compose_config(tmp_path: Path, values: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    (tmp_path / ".env").write_text("".join(f"{k}={v}\n" for k, v in values.items()))
+    command = ["docker", "compose", "-f", str(_ROOT / "docker-compose.prod.yml")]
+    command += ["--project-directory", str(tmp_path), "config", "-q"]
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", str(tmp_path))}
+    return subprocess.run(command, env=env, check=False, capture_output=True, text=True)
+
+
+def _required() -> list[str]:
+    return sorted(_compose_keys(r":\?"))
+
+
+def test_compose_accepts_a_filled_env(tmp_path: Path) -> None:
+    assert len(_required()) == 15
+    assert _compose_config(tmp_path, dict.fromkeys(_required(), "x")).returncode == 0
+
+
+@pytest.mark.parametrize("missing", _required())
+def test_compose_stops_on_an_empty_required_key(tmp_path: Path, missing: str) -> None:
+    run = _compose_config(tmp_path, {**dict.fromkeys(_required(), "x"), missing: ""})
+    assert run.returncode != 0
+    assert f"{missing} 가 없다" in run.stderr
+
+
+def test_deploy_checks_after_migrate() -> None:
+    text = _read("deploy/deploy.sh")
+    assert text.index("manage.py migrate --noinput") < text.index("manage.py kit_check --deploy")
+    assert text.index("up -d --wait db") < text.index("manage.py migrate --noinput")
+
+
+_RUNS = [
+    ("", 0, 5),
+    ("pull db web", 1, 1),
+    ("up -d --wait db", 1, 2),
+    ("migrate", 1, 3),
+    ("up -d --wait web", 2, 5),
+]
+
+
+@pytest.mark.parametrize(("failing", "code", "calls"), _RUNS)
+def test_deploy_script(tmp_path: Path, failing: str, code: int, calls: int) -> None:
+    log = tmp_path / "calls"
+    docker = tmp_path / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        'echo "${COMPOSE_PROJECT_NAME-unset}|${COMPOSE_FILE-unset}|$*" >>"$CALLS"\n'
+        'case " $* " in *" ${FAILING:-none} "*) exit 17 ;; esac\n'
+    )
+    docker.chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "CALLS": str(log),
+        "FAILING": failing,
+        "APP_IMAGE": "registry.example.test/app:abc",
+        "PANTRY_DEPLOY_DIR": str(tmp_path),
+        "COMPOSE_PROJECT_NAME": "from-library",
+        "COMPOSE_FILE": "from-library.yml",
+    }
+    script = _ROOT / "deploy" / "deploy.sh"
+    assert subprocess.run(["bash", str(script)], env=env, check=False).returncode == code
+    lines = log.read_text().splitlines()
+    assert len(lines) == calls
+    prefix = (
+        f"unset|unset|compose -p pantry -f {_ROOT}/docker-compose.prod.yml"
+        f" --project-directory {tmp_path} "
+    )
+    assert all(line.startswith(prefix) for line in lines)
+
+
+def test_deploy_script_stops_without_its_own_deploy_dir(tmp_path: Path) -> None:
+    """전역 DEPLOY_DIR(다른 서비스 것)만 있으면 docker 를 부르지 않는다."""
+    docker = tmp_path / "docker"
+    docker.write_text(f"#!/bin/sh\ntouch {tmp_path}/called\n")
+    docker.chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "APP_IMAGE": "registry.example.test/app:abc",
+        "DEPLOY_DIR": str(tmp_path),
+    }
+    script = _ROOT / "deploy" / "deploy.sh"
+    run = subprocess.run(
+        ["bash", str(script)], env=env, check=False, capture_output=True, text=True
+    )
+    assert (run.returncode, run.stderr.strip()) == (1, "PANTRY_DEPLOY_DIR 없음")
+    assert not (tmp_path / "called").exists()
+
+
+@pytest.mark.parametrize(
+    ("allowed", "host"),
+    [
+        ("pantry.example.test,other.example.test", "pantry.example.test"),
+        (".example.test", "example.test"),
+    ],
+)
+def test_web_healthcheck_sends_first_allowed_host(
+    monkeypatch: pytest.MonkeyPatch, allowed: str, host: str
+) -> None:
+    """web healthcheck 의 python 줄을 돌려 보낸 Host 머리를 받는다(서버 없이)."""
+    request = importlib.import_module("urllib.request")  # 컨테이너 안 줄이 쓰는 모듈을 가린다
+    found = re.search(r'test: \["CMD", "python", "-c", "(.+)"\]', _read("docker-compose.prod.yml"))
+    assert found
+    sent: list[Any] = []
+    monkeypatch.setattr(request, "urlopen", lambda req, timeout: sent.append(req))
+    monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", allowed)
+    exec(found[1], {})
+    (req,) = sent
+    assert req.full_url == "http://127.0.0.1:8000/healthz"
+    assert req.get_header("Host") == host
+
+
+def _images(name: str, pattern: str) -> list[str]:
+    return re.findall(pattern, _read(name), flags=re.M)
+
+
+def test_outside_images_are_pinned_by_digest() -> None:
+    dockerfile = _images("Dockerfile", r"^(?:FROM|COPY --from=)\s*(\S*[:/]\S*)")
+    compose = _images("compose.yaml", r"^\s*image:\s*(\S+)")
+    ci_db = _images("scripts/ci/db.sh", r"^image=(\S+)")
+    prod_db = _images("docker-compose.prod.yml", r"^\s*image:\s*([^$\s]+)$")
+    assert (len(dockerfile), len(compose), len(ci_db), len(prod_db)) == (3, 1, 1, 1)
+    for image in dockerfile + compose + ci_db + prod_db:
+        assert re.search(r":[\w.-]+@sha256:[0-9a-f]{64}$", image), image
+    assert compose == ci_db == prod_db  # 로컬·CI·운영의 DB 가 같다
+    buildkit = _images(".github/workflows/release.yml", r"driver-opts: image=(\S+)")
+    assert buildkit
+    for image in buildkit:
+        assert re.search(r":[\w.-]+@sha256:[0-9a-f]{64}$", image), image
+
+
+def test_template_cache_is_saved_under_the_looked_up_key() -> None:
+    """저장 때 키를 다시 계산하면 migrate 의 부산물이 섞여 PR 검사가 캐시를 못 찾는다."""
+    workflow = _read(".github/workflows/release.yml")
+    pattern = r"cache/save@\S+(?: #.*)?\s+with:\s+path: \.ci-cache/pgtpl\.sql\s+key: (.+)"
+    saved = re.search(pattern, workflow)
+    assert saved and saved[1] == "${{ steps.pgtpl.outputs.cache-primary-key }}"
+
+
+def test_template_cache_key_is_the_same_in_pr_check_and_release() -> None:
+    pattern = r"key: (pgtpl-\$\{\{ hashFiles\(.+\) \}\})"
+    keys = {
+        name: re.findall(pattern, _read(f".github/workflows/{name}"))
+        for name in ("pr-check.yml", "release.yml")
+    }
+    assert len(keys["release.yml"]) == 1
+    assert keys["pr-check.yml"] and set(keys["pr-check.yml"]) == set(keys["release.yml"])
+
+
+def test_workflows_pin_actions_and_drop_checkout_credentials() -> None:
+    for path in sorted((_ROOT / ".github" / "workflows").glob("*.yml")):
+        text = path.read_text()
+        used = re.findall(r"^\s*(?:- )?uses: (\S+)", text, flags=re.M)
+        for ref in used:
+            assert ref.startswith("./") or re.search(r"@[0-9a-f]{40}$", ref), f"{path.name}: {ref}"
+        checkouts = sum(ref.startswith("actions/checkout@") for ref in used)
+        assert text.count("persist-credentials: false") == checkouts, path.name
+
+
+def _permissions(text: str) -> set[str]:
+    """`permissions:` 아래 `<이름>: write` 들."""
+    return set(re.findall(r"^\s+([a-z-]+): write$", text, flags=re.M))
+
+
+def test_release_grants_what_pr_check_asks() -> None:
+    """부르는 쪽(release 의 check 잡) 상한이 pr-check 잡들이 요청하는 쓰기 권한을 다 품는다."""
+    release = _read(".github/workflows/release.yml")
+    check = re.search(r"^  check:\n((?:    .*\n|\n)+)", release, flags=re.M)
+    assert check
+    assert _permissions(_read(".github/workflows/pr-check.yml")) <= _permissions(check[1])
+
+
+def test_pr_check_runs_only_for_main() -> None:
+    text = _read(".github/workflows/pr-check.yml")
+    assert re.search(r"^  pull_request:\n    branches: \[main\]$", text, flags=re.M)
+
+
+def _image_folders() -> set[str]:
+    """이미지(`COPY . ./`)가 담는 .dockerignore 허용 목록."""
+    return {
+        line[1:].strip("/") for line in _read(".dockerignore").splitlines() if line.startswith("!")
+    }
+
+
+def test_every_local_app_is_in_the_image() -> None:
+    local = {app for app in settings.INSTALLED_APPS if (_ROOT / app / "apps.py").exists()}
+    assert local and local <= _image_folders(), sorted(local - _image_folders())
+
+
+def test_every_local_package_the_image_imports_is_in_the_image() -> None:
+    """이미지에 들어간 코드(tests 제외)가 import 하는 저장소 안 최상위 패키지도 이미지에 있다."""
+    allowed = _image_folders()
+    imported: set[str] = set()
+    for folder in sorted(x for x in allowed if (_ROOT / x).is_dir()):
+        for path in (_ROOT / folder).rglob("*.py"):
+            if "tests" in path.relative_to(_ROOT).parts:
+                continue
+            for node in ast.walk(ast.parse(path.read_bytes())):
+                if isinstance(node, ast.Import):
+                    imported.update(a.name.split(".")[0] for a in node.names)
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    imported.add(node.module.split(".")[0])
+    local = {x for x in imported if (_ROOT / x / "__init__.py").exists()}
+    assert "stock" in local and local <= allowed, sorted(local - allowed)

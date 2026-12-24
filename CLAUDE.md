@@ -1,0 +1,33 @@
+# pantry
+
+집 식재료를 기록하고 AI 가 MCP 로 읽고 고치는 서비스. Django + PostgreSQL + `sandcorp-kit`(`core` multi·`perm`·`audit`·`auth`·`mcp`). 명세 #1.
+
+## 구조
+
+- `config/` 설정·URL, `accounts/` 신원과 집, `stock/` 재고 서비스와 MCP 도구, `web/` 화면. 시험은 `<앱>/tests/`.
+- 웹과 MCP 는 같은 서비스 함수(`stock/services.py`)를 지난다.
+- 같은 사람 = (발급자, `sub`) — `accounts/identity.py`. 메일로 합치지 않는다.
+- 집 = 활성 멤버십 하나 — `accounts/homes.py`. 요청 값으로 고르지 않는다.
+
+## 명령
+
+- `make db` / `make down` — 로컬 PostgreSQL 과 시험 DB 템플릿.
+- `uv run --locked pytest -q <앱>/tests/<파일>` — 바꾼 코드에 닿는 시험만. 묶음 전체는 PR 검사에 맡긴다.
+- `make lint ci-lint typecheck`
+
+## 시험
+
+- 시험 하나의 본문 CPU 한도 `TEST_CPU_LIMIT`(기본 1.0초, CI 1.5). 한도를 올리지 않고 원인을 줄인다.
+- 고정 대기 금지, 바깥 네트워크 금지. 빠른 비밀번호 해시는 `config/settings_test.py` 에만 둔다.
+- 새 환경 변수는 `.env.example`·README 에 더하고, 비면 안 되면 `docker-compose.prod.yml` 에 `${이름:?}` 로 둔다.
+
+## CI·배포
+
+- PR → `pr-check` → 병합 → `release`(이미지 amd64·arm64 → `production` fast-forward) → Jenkins `deploy/deploy.sh`.
+
+## 규칙
+
+- 공개 저장소다. 실제 도메인·호스트·IP·비밀값·사람 이름을 넣지 않는다. 예시는 `example.com`·`example.test`.
+- 키트에 있는 것을 다시 짜지 않는다. 빈 곳은 sandcorp-kit 저장소에 이슈를 낸다.
+- 감사 기록에 메일·`sub` 원문·도구 인자 값을 남기지 않는다.
+- 화면과 문서에 자기 설명 문구를 넣지 않는다. 문서의 그림은 Mermaid.
