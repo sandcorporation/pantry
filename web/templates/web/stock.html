@@ -1,0 +1,35 @@
+{% extends "web/base.html" %}
+{% block title %}재고 · Pantry{% endblock %}
+{% block mast %}{% include "web/_mast.html" %}{% endblock %}
+{% block main %}
+<header class="sc-page-head">
+  <div>
+    <h1 class="sc-page-head-title">재고</h1>
+    <p class="sc-page-head-sub">{{ home.name }}{% if total %} · {{ total }}가지{% endif %}</p>
+  </div>
+  {% if total %}<div class="sc-page-head-actions"><a class="sc-btn sc-btn--sm" href="{% url 'add' %}">더하기</a></div>{% endif %}
+</header>
+{% if not total %}
+  <div class="pt-empty"><p>아직 식재료가 없습니다</p><a class="sc-btn" href="{% url 'add' %}">더하기</a></div>
+{% endif %}
+{% for shelf in shelves %}
+  <section class="pt-shelf" aria-label="{{ shelf.title }}">
+    <div class="sc-section-head">
+      <h2 class="pt-h2">{{ shelf.title }} <span class="pt-count">{{ shelf.rows|length }}</span></h2>
+      <span class="pt-shelf-flags">{% if shelf.past %}<span class="sc-tone-danger">지남 {{ shelf.past }}</span>{% endif %}{% if shelf.soon %}<span class="sc-tone-warning">임박 {{ shelf.soon }}</span>{% endif %}</span>
+    </div>
+    <ul class="sc-list">
+      {% for row in shelf.rows %}
+        <li class="pt-li">
+          <div class="pt-row{% if row.item.amount == 'none' %} pt-row--out{% endif %}">
+            <span class="pt-row-name"><b>{{ row.item.name }}</b> <span>{{ row.item.amount_text }}</span></span>
+            {% if row.flag %}<span class="sc-badge sc-badge--{{ row.tone }}">{{ row.flag }}</span>{% endif %}
+            <span class="pt-date">{% if row.due %}{% if row.item.expires_estimated %}<small>예상</small> {% endif %}{{ row.due }}{% else %}<span class="sc-visually-hidden">기한 안 정함</span>{% endif %}</span>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endfor %}
+{% include "web/_mine.html" %}
+{% endblock %}

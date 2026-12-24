@@ -1,2 +1,55 @@
 # pantry
 집 식재료를 기록하고, 쓰는 AI가 MCP로 메뉴와 장보기를 추천하는 서비스
+
+## 띄우기
+
+필요한 것: `uv`, Docker.
+
+```sh
+cp .env.example .env      # 값을 채운다
+set -a; . ./.env; set +a
+make migrate
+make run                  # http://127.0.0.1:8000
+```
+
+로컬에서는 `DJANGO_DEBUG=1`, `DJANGO_SECRET_KEY`, `OIDC_*`, `MCP_RESOURCE` 를 채우고 DB 키는 비워 둔다.
+
+## 주소
+
+| 경로 | 쓰임 |
+| --- | --- |
+| `/` | 로그인·집 만들기·재고 |
+| `/kit/auth/social/sandcorp/callback/` | 로그인 콜백(인증 서버에 등록) |
+| `/mcp` | MCP(POST) |
+| `/.well-known/oauth-protected-resource/mcp` | 보호 자원 메타데이터 |
+| `/healthz`, `/readyz` | 상태 점검 |
+
+## 환경 변수
+
+| 이름 | 뜻 | 꼴 |
+| --- | --- | --- |
+| `APP_IMAGE` | 올릴 이미지(배포 때 Jenkins 가 준다) | `ghcr.io/sandcorporation/pantry:<sha>` |
+| `WEB_PORT` | 호스트에서 여는 포트(루프백) | `8000` |
+| `DJANGO_SECRET_KEY` \* | 비밀 키, 50자 이상 | 임의 문자열 |
+| `DJANGO_DEBUG` | 로컬에서만 `1` | |
+| `DJANGO_ALLOWED_HOSTS` \* | 받는 Host(쉼표) | `pantry.example.com` |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | 믿는 Origin(쉼표) | `https://pantry.example.com` |
+| `SECURE_HSTS_SECONDS` | HSTS 기간(초) | `3600` |
+| `TRUSTED_PROXIES` | 감사 IP 를 믿고 읽을 프록시(쉼표, IP·CIDR) | |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` \* | DB | `pantry` |
+| `DB_HOST`, `DB_PORT` | 운영 compose 는 `db:5432` 로 덮는다 | |
+| `OIDC_ISSUER` \* | 발급자. 토큰의 `iss` 와 끝 `/` 까지 같게 | `https://auth.example.com/` |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` \* | 웹 로그인 클라이언트 | |
+| `OIDC_JWKS_URI` \* | MCP 토큰 서명 키 | `https://auth.example.com/jwks` |
+| `OIDC_ID_TOKEN_ALG` | ID 토큰 서명 방식(기본 `EdDSA`) | `RS256` |
+| `OIDC_REDIRECT_URI` | 콜백 주소를 고정할 때 | `https://pantry.example.com/kit/auth/social/sandcorp/callback/` |
+| `OIDC_POST_LOGOUT_REDIRECT_URI` | 인증 서버 로그아웃 뒤 돌아올 주소 | `https://pantry.example.com/` |
+| `MCP_RESOURCE` \* | MCP 주소이자 토큰의 `aud` | `https://pantry.example.com/mcp` |
+| `MCP_ALLOWED_ORIGINS` | 브라우저에서 MCP 를 부를 Origin(쉼표) | |
+| `OUTBOUND_ALLOW` | 사설망 주소로 나가는 것을 허용할 대상(쉼표) | |
+| `PRIVACY_URL`, `TERMS_URL` \* | 개인정보처리방침·약관 링크 | `https://example.com/privacy` |
+| `BACKUP_STATUS_FILE`, `BACKUP_DESTINATION` \* | 백업 상태 파일과 백업 둘 곳 | |
+
+\* 는 비면 운영 compose 가 멈춘다.
+
+배포 폴더는 Jenkins 변수 `PANTRY_DEPLOY_DIR` 로 준다.

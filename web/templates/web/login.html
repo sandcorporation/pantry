@@ -1,0 +1,11 @@
+{% extends "web/base.html" %}
+{% block main %}
+<div class="pt-solo pt-login">
+  <div>
+    <h1>Pantry</h1>
+    <p>집에 있는 식재료를 적어 두고, 쓰던 AI에게 메뉴와 장보기를 추천받으세요</p>
+  </div>
+  <a class="sc-btn sc-btn--block" href="{{ login_url }}">로그인 또는 가입</a>
+  <div class="pt-legal"><a href="{{ privacy_url }}">개인정보처리방침</a><a href="{{ terms_url }}">약관</a></div>
+</div>
+{% endblock %}

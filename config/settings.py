@@ -1,0 +1,156 @@
+"""설정. 운영 값은 모두 환경 변수로 받는다(키 목록은 `.env.example`)."""
+
+from pathlib import Path
+from typing import Any
+
+from config import env
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+DEBUG = env.flag("DJANGO_DEBUG")
+SECRET_KEY = env.text("DJANGO_SECRET_KEY")
+ALLOWED_HOSTS = env.items("DJANGO_ALLOWED_HOSTS")
+CSRF_TRUSTED_ORIGINS = env.items("DJANGO_CSRF_TRUSTED_ORIGINS")
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_HSTS_SECONDS = int(env.text("SECURE_HSTS_SECONDS") or "0")
+
+INSTALLED_APPS = [
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "sandcorp_kit.core",
+    "sandcorp_kit.audit",
+    "sandcorp_kit.perm",
+    "sandcorp_kit.auth",
+    "sandcorp_kit.mcp",
+    "web",
+    "accounts",
+    "stock",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "sandcorp_kit.auth.middleware.CredentialBoundary",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # MCP 의 Bearer 토큰(보호 경로 `/mcp`). 테넌트 해석 앞.
+    "sandcorp_kit.auth.resource.BearerMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "sandcorp_kit.audit.middleware.AuditMiddleware",
+    "sandcorp_kit.core.middleware.TenantMiddleware",
+    "sandcorp_kit.perm.effective.ScopeMiddleware",
+    # 감사 기록의 행위자에 인증 서버의 `sub` 원문이 남지 않게 한다 — 주체가 다 만들어진 뒤.
+    "accounts.middleware.OpaqueSubjectMiddleware",
+]
+
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "APP_DIRS": True,
+        "OPTIONS": {"context_processors": ["django.template.context_processors.request"]},
+    }
+]
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": env.text("DB_NAME") or "pantry",
+        "USER": env.text("DB_USER") or "pantry",
+        "PASSWORD": env.text("DB_PASSWORD"),
+        "HOST": env.text("DB_HOST") or "127.0.0.1",
+        "PORT": env.text("DB_PORT") or "5432",
+    }
+}
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+USE_TZ = True
+TIME_ZONE = "Asia/Seoul"
+LANGUAGE_CODE = "ko-kr"
+EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
+
+PRIVACY_URL = env.text("PRIVACY_URL")
+TERMS_URL = env.text("TERMS_URL")
+
+# ── 로그인: OIDC 발급자 하나 ─────────────────────────────────────────────────
+# 웹 로그인과 MCP 토큰의 발급자는 같은 문자열(`OIDC_ISSUER`)이어야 같은 사람이 같은 사용자가 된다.
+LOGIN_URL = "/"
+SCOPES = ["pantry.read", "pantry.write", "pantry.manage"]
+_ISSUER = env.text("OIDC_ISSUER")
+_CLIENT_ID = env.text("OIDC_CLIENT_ID")
+_CLIENT_SECRET = env.text("OIDC_CLIENT_SECRET")
+_REDIRECT_URI = env.text("OIDC_REDIRECT_URI")
+_POST_LOGOUT = env.text("OIDC_POST_LOGOUT_REDIRECT_URI")
+_JWKS_URI = env.text("OIDC_JWKS_URI")
+MCP_RESOURCE = env.text("MCP_RESOURCE")
+
+_PROVIDERS: dict[str, Any] = {}
+if _ISSUER and _CLIENT_ID and _CLIENT_SECRET:
+    _PROVIDERS["sandcorp"] = {
+        "type": "oidc",
+        "issuer": _ISSUER,
+        "client_id": _CLIENT_ID,
+        "client_secret": _CLIENT_SECRET,
+        "scope": "openid email",
+        "id_token_alg": env.text("OIDC_ID_TOKEN_ALG") or "EdDSA",
+        **({"redirect_uri": _REDIRECT_URI} if _REDIRECT_URI else {}),
+        **({"post_logout_redirect_uri": _POST_LOGOUT} if _POST_LOGOUT else {}),
+    }
+
+_TRUSTED_ISSUERS: list[dict[str, Any]] = []
+if _ISSUER and _JWKS_URI and MCP_RESOURCE:
+    _TRUSTED_ISSUERS.append(
+        {
+            "iss": _ISSUER,
+            "jwks_uri": _JWKS_URI,
+            "audience": MCP_RESOURCE,
+            "scopes_supported": SCOPES,
+        }
+    )
+
+SANDCORP_KIT: dict[str, Any] = {
+    "TENANCY": "multi",
+    # 집은 활성 멤버십으로만 정한다 — 머리말·서브도메인·토큰 클레임으로 고를 수 없다.
+    "TENANT_RESOLVERS": ["accounts.homes.from_membership"],
+    "PERM": {
+        "ROLES": {
+            "owner": {"name": "집주인"},
+            "family": {"name": "가족", "scopes": ["pantry.read", "pantry.write"]},
+        }
+    },
+    "AUDIT": {"TRUSTED_PROXIES": env.items("TRUSTED_PROXIES")},
+    "AUTH": {
+        "MODES": ["session", "resource_server"],
+        "TRUSTED_ISSUERS": _TRUSTED_ISSUERS,
+        "PROTECTED_PATHS": ["/mcp"],
+        # `/mcp` 가 받는 토큰의 `aud`.
+        "RESOURCES": [MCP_RESOURCE] if MCP_RESOURCE else [],
+        "PROVIDERS": _PROVIDERS,
+        "ON_FIRST_SOCIAL_LOGIN": "accounts.identity.on_first_social_login",
+        "ON_FIRST_FEDERATED_LOGIN": "accounts.identity.on_first_federated_login",
+        # 감사 기록은 고칠 수 없다 — 메일·`sub` 원문을 남기지 않는다.
+        "LOGIN_ID_IN_AUDIT": "omit",
+    },
+    "MCP": {
+        "RESOURCE": MCP_RESOURCE,
+        "SERVER_NAME": "Pantry",
+        "INSTRUCTIONS": (
+            "집에 있는 식재료를 읽고 고친다. 확신이 없는 품목만 여쭙고, 저장한 뒤에는 바뀐 것을 "
+            "짧게 보인다. 기한이 어림이면 「예상」으로 저장한다. 상했는지는 판단하지 않는다. "
+            "메뉴와 장보기는 물어볼 때만 추천한다. 도구가 하나도 없으면 Pantry 웹에서 집을 먼저 "
+            "만들라고 알린다."
+        ),
+        "ALLOWED_ORIGINS": env.items("MCP_ALLOWED_ORIGINS"),
+        # 감사 기록에 도구 인자의 값을 남기지 않는다(길이만).
+        "AUDIT_ARGS": {"*": []},
+    },
+    "OUTBOUND": {"ALLOW": env.items("OUTBOUND_ALLOW")},
+    "BACKUP": {
+        "STATUS_FILE": env.text("BACKUP_STATUS_FILE"),
+        "DESTINATION": env.text("BACKUP_DESTINATION"),
+    },
+}
