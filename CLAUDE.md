@@ -5,7 +5,7 @@
 ## 구조
 
 - `config/` 설정·URL, `accounts/` 신원과 집, `stock/` 재고 서비스와 MCP 도구, `web/` 화면. 시험은 `<앱>/tests/`.
-- 웹과 MCP 는 같은 서비스 함수(`stock/services.py`)를 지난다.
+- 웹과 MCP 는 같은 서비스 함수(`stock/services.py`)를 지난다. 집 자료 쓰기는 `stock/batches.py` 의 `writing()`(집 잠금 먼저) 안에서 `Draft` 로 한다.
 - 같은 사람 = (발급자, `sub`) — `accounts/identity.py`. 메일로 합치지 않는다.
 - 집 = 활성 멤버십 하나 — `accounts/homes.py`. 요청 값으로 고르지 않는다.
 

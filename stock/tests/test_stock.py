@@ -48,10 +48,14 @@ def test_stock_added_on_the_web_shows_in_get_pantry(idp: Idp) -> None:
         assert text in page
     (row,) = seen["stock"]
     assert row.pop("id")
+    tofu = {"kind": "count", "count": 2.0, "unit": "모"}
     assert row == {
+        "version": 1,
         "name": "두부",
         "place": "냉장",
-        "amount": {"kind": "count", "count": 2.0, "unit": "모"},
+        "amount": tofu,
+        "arrived": tofu,
+        "bought_on": timezone.localdate(clock.now()).isoformat(),
         "expires": {"date": tomorrow, "estimated": True},
     }
     assert seen["home"] == {"name": "우리 집", "people": 2}
@@ -72,7 +76,7 @@ def test_items_added_through_apply_changes_show_on_the_web(idp: Idp) -> None:
         {"op": "add", "target": "stock", "name": "대파", "place": "냉동"},
     ]
 
-    assert len(result(call(token, "apply_changes", {"changes": changes}))["added"]) == 3
+    assert len(result(call(token, "apply_changes", {"changes": changes}))["changes"]) == 3
     page = web.get("/").content.decode()
 
     for text in ("우리 집 · 3가지", "계란", "10개", "간장", "조금", "대파", "양 안 적음"):

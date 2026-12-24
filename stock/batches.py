@@ -1,0 +1,289 @@
+"""묶음: 집 자료의 모든 쓰기가 지나는 곳.
+
+**잠금 순서는 여기서 정한다** — `writing()` 이 집 잠금을 맨 먼저 잡고, 그 뒤에 요청 키와 줄을
+읽는다. 한 집의 묶음은 차례대로 돌아 서로 다른 순서로 줄을 잡아도 교착하지 않는다.
+
+대상 종류를 더하려면 `version` 칸이 있는 모델의 `Target` 을 `TARGETS` 에 넣는다. 저장·되돌리기·
+전후 기록은 그대로 쓴다.
+"""
+
+import hashlib
+import json
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from django.db import transaction
+from sandcorp_kit.core.clock import now
+from sandcorp_kit.core.context import current_tenant
+from sandcorp_kit.core.errors import Conflict
+from sandcorp_kit.core.models import TenantScoped
+from sandcorp_kit.core.principal import Principal
+
+from accounts.homes import lock_home
+from stock.models import Batch, Change, StockItem
+
+type Values = dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    """변경의 대상 종류. `fields` 는 전·후로 남기고 되돌릴 때 견주는 칸이다."""
+
+    key: str
+    model: type[TenantScoped]
+    fields: tuple[str, ...]
+
+    def snapshot(self, row: TenantScoped) -> Values:
+        values = {name: _plain(getattr(row, name)) for name in self.fields}
+        return {**values, "version": getattr(row, "version")}  # noqa: B009
+
+    def loaded(self, values: Values) -> Values:
+        """저장해 둔 값을 모델 칸의 파이썬 값으로."""
+        meta = self.model._meta
+        return {name: meta.get_field(name).to_python(values[name]) for name in self.fields}  # type: ignore[union-attr]
+
+    def same(self, left: Values | None, right: Values | None) -> bool:
+        """버전을 뺀 값이 같은가. 둘 다 없음(지운 줄)도 같다."""
+        if left is None or right is None:
+            return left is right
+        return self.loaded(left) == self.loaded(right)
+
+    def rows(self, ids: Sequence[str]) -> dict[str, TenantScoped]:
+        found = self.model._default_manager.filter(pk__in=ids)
+        return {str(row.pk): row for row in found}
+
+
+STOCK = Target(
+    "stock",
+    StockItem,
+    (
+        "name",
+        "place",
+        "amount",
+        "count",
+        "unit",
+        "arrived_amount",
+        "arrived_count",
+        "arrived_unit",
+        "bought_on",
+        "expires_on",
+        "expires_estimated",
+        "added_at",
+    ),
+)
+TARGETS = {target.key: target for target in (STOCK,)}
+
+
+def _plain(value: object) -> object:
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, date | datetime):
+        return value.isoformat()
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class RowChange:
+    target: str
+    id: str
+    before: Values | None
+    after: Values | None
+
+
+@dataclass(frozen=True, slots=True)
+class Saved:
+    """저장한 결과. 바뀐 줄이 없으면 묶음도 없다(`batch is None`)."""
+
+    batch: int | None
+    changes: tuple[RowChange, ...]
+
+
+class Draft:
+    """만드는 중인 묶음. 줄은 이것으로만 쓴다 — 전·후가 남고 버전이 묶음마다 한 번 오른다."""
+
+    def __init__(self, principal: Principal) -> None:
+        self._principal = principal
+        self._touched: dict[tuple[str, str], tuple[Values | None, Values | None]] = {}
+
+    def stored(self, target: Target, row: TenantScoped) -> Values | None:
+        """이 묶음을 시작하기 전의 값. 이 묶음이 만든 줄이면 None."""
+        key = (target.key, str(row.pk))
+        return self._touched[key][0] if key in self._touched else target.snapshot(row)
+
+    def create(self, target: Target, row: TenantScoped) -> None:
+        row.save(force_insert=True)
+        self._note(target, str(row.pk), None, target.snapshot(row))
+
+    def change(self, target: Target, row: TenantScoped, **values: Any) -> None:
+        before = target.snapshot(row)
+        for name, value in values.items():
+            setattr(row, name, value)
+        if (target.key, str(row.pk)) not in self._touched:
+            setattr(row, "version", before["version"] + 1)  # noqa: B010
+        row.save()
+        self._note(target, str(row.pk), before, target.snapshot(row))
+
+    def delete(self, target: Target, row: TenantScoped) -> None:
+        self._note(target, str(row.pk), target.snapshot(row), None)
+        row.delete()
+
+    def restore(self, target: Target, row_id: str, values: Values) -> None:
+        """지운 줄을 같은 번호로 되살린다. 버전은 뒤로 가지 않는다."""
+        pk = target.model._meta.pk.to_python(row_id)
+        kept = {**target.loaded(values), "pk": pk, "version": values["version"] + 1}
+        self.create(target, target.model(**kept))
+
+    def _note(
+        self, target: Target, row_id: str, before: Values | None, after: Values | None
+    ) -> None:
+        key = (target.key, row_id)
+        if key in self._touched:
+            before = self._touched[key][0]
+        self._touched[key] = (before, after)
+
+    def commit(
+        self, *, undoes: Batch | None = None, request_key: str = "", request_digest: str = ""
+    ) -> Saved:
+        changes = tuple(
+            RowChange(key, row_id, before, after)
+            for (key, row_id), (before, after) in self._touched.items()
+            if not TARGETS[key].same(before, after)
+        )
+        if not changes:
+            return Saved(None, ())
+        user_id = self._principal.user_id
+        batch = Batch.objects.create(
+            created_at=now(),
+            actor_id=None if user_id is None else int(user_id),
+            via=self._principal.via,
+            undoes=undoes,
+            request_key=request_key,
+            request_digest=request_digest,
+        )
+        for change in changes:
+            Change.objects.create(
+                batch=batch,
+                target=change.target,
+                target_id=change.id,
+                before=change.before,
+                after=change.after,
+            )
+        return Saved(batch.pk, changes)
+
+
+@contextmanager
+def writing(principal: Principal) -> Iterator[Draft]:
+    """쓰기 하나의 트랜잭션. 집 잠금을 먼저 잡는다. 예외가 나가면 아무것도 남지 않는다."""
+    with transaction.atomic():
+        lock_home(current_tenant().pk)
+        yield Draft(principal)
+
+
+def saved_of(batch: Batch) -> Saved:
+    changes = tuple(
+        RowChange(change.target, change.target_id, change.before, change.after)
+        for change in Change.objects.filter(batch=batch).order_by("pk")
+    )
+    return Saved(batch.pk, changes)
+
+
+# ── 요청 키 ──────────────────────────────────────────────────────────────────
+
+
+def digest(changes: Sequence[Any]) -> str:  # Any: 변경 dataclass
+    body = [[type(change).__name__, asdict(change)] for change in changes]
+    text = json.dumps(body, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def replay(principal: Principal, request_key: str, request_digest: str) -> Saved | None:
+    """이 사람이 이 집에서 그 키로 저장한 결과. `writing()` 안에서 부른다."""
+    if not request_key or principal.user_id is None:
+        return None
+    batch = Batch.objects.filter(actor_id=int(principal.user_id), request_key=request_key).first()
+    if batch is None:
+        return None
+    if batch.request_digest != request_digest:
+        raise Conflict("이 요청 키는 다른 내용에 이미 썼습니다. 아무것도 저장하지 않았습니다.")
+    return saved_of(batch)
+
+
+# ── 되돌리기 ─────────────────────────────────────────────────────────────────
+
+
+class UndoBlocked(Conflict):
+    """`batches` 는 먼저 되돌릴 묶음 번호(최근 것부터)."""
+
+    def __init__(self, message: str, batches: Sequence[int]) -> None:
+        super().__init__(message, extra={"batches": json.dumps(list(batches))})
+        self.batches = list(batches)
+
+
+def undone_by(batch: Batch) -> Batch | None:
+    """이 묶음을 지금 되돌려 놓고 있는 묶음. 되돌리기를 다시 되돌렸으면 None."""
+    for undo in Batch.objects.filter(undoes=batch).order_by("-pk"):
+        if undone_by(undo) is None:
+            return undo
+    return None
+
+
+def _differing(batch: Batch) -> list[Change]:
+    """지금 값이 이 묶음이 남긴 값과 다른 줄의 변경."""
+    changes = list(Change.objects.filter(batch=batch))
+    differing = []
+    for key, target in TARGETS.items():
+        mine = [change for change in changes if change.target == key]
+        rows = target.rows([change.target_id for change in mine])
+        for change in mine:
+            row = rows.get(change.target_id)
+            current = None if row is None else target.snapshot(row)
+            if not target.same(change.after, current):
+                differing.append(change)
+    return differing
+
+
+def blockers(batch: Batch) -> list[Batch]:
+    """되돌릴 수 있으면 빈 목록. 아니면 그 줄을 뒤에 고친 묶음(최근 것부터).
+
+    되돌리기가 아닌 묶음이 있으면 그것만 준다."""
+    differing = _differing(batch)
+    if not differing:
+        return []
+    ids: set[int] = set()
+    for change in differing:
+        ids.update(
+            Change.objects.filter(
+                target=change.target, target_id=change.target_id, batch_id__gt=batch.pk
+            ).values_list("batch_id", flat=True)
+        )
+    later = [b for b in Batch.objects.filter(pk__in=ids).order_by("-pk") if undone_by(b) is None]
+    return [b for b in later if b.undoes_id is None] or later
+
+
+def revert(draft: Draft, batch: Batch) -> None:
+    """`batch` 가 바꾼 줄을 이전 값으로. 지금 값이 하나라도 다르면 아무것도 안 바꾼다."""
+    if _differing(batch):
+        if (undo := undone_by(batch)) is not None:
+            raise UndoBlocked(
+                f"이미 되돌렸습니다. 다시 살리려면 되돌릴 묶음 번호: {undo.pk}", [undo.pk]
+            )
+        numbers = [later.pk for later in blockers(batch)]
+        if not numbers:
+            raise UndoBlocked("지금 값이 달라 되돌릴 수 없습니다.", [])
+        listed = ", ".join(str(number) for number in numbers)
+        raise UndoBlocked(
+            f"뒤에 같은 줄을 고친 묶음이 있습니다. 먼저 되돌릴 묶음 번호: {listed}", numbers
+        )
+    for change in Change.objects.filter(batch=batch).order_by("-pk"):
+        target = TARGETS[change.target]
+        if change.before is None:
+            draft.delete(target, target.rows([change.target_id])[change.target_id])
+        elif change.after is None:
+            draft.restore(target, change.target_id, change.before)
+        else:
+            row = target.rows([change.target_id])[change.target_id]
+            draft.change(target, row, **target.loaded(change.before))

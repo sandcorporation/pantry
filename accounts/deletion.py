@@ -27,12 +27,14 @@ from sandcorp_kit.jobs.models import JobRun
 from sandcorp_kit.perm.check import require
 from sandcorp_kit.perm.models import Invite, Role, RoleAssignment
 
-from stock.models import StockItem
+from stock.models import Batch, Change, StockItem
 
 # (표, 집까지의 길). 위에서부터 지운다 — 가리키는 쪽이 가리키는 대상보다 앞이다.
 # 집에 묶인 표가 늘면 여기에 더한다. 빠지면 `accounts/tests/test_deletion.py` 가 실패한다.
 HOME_TABLES: tuple[tuple[type[models.Model], str], ...] = (
     (Invite, "tenant"),  # 맨 앞 — 초대 받기와 같은 잠금 차례(초대 → 집)
+    (Change, "tenant"),
+    (Batch, "tenant"),
     (StockItem, "tenant"),
     (SlotBinding, "tenant"),
     (Outbox, "tenant"),

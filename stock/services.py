@@ -1,102 +1,442 @@
 """재고의 읽기와 쓰기. 웹과 MCP 가 같은 함수를 지난다."""
 
+import json
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
-from django.db import transaction
+from django.utils.timezone import localdate
 from sandcorp_kit.core.clock import now
-from sandcorp_kit.core.errors import InvalidArgs
+from sandcorp_kit.core.errors import Conflict, InvalidArgs, NotFound
 from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.perm.check import require
 
-from stock.models import StockItem
+from stock import batches
+from stock.batches import STOCK, Draft, Saved, Values
+from stock.models import Amount, Batch, StockItem, amount_text
 
 MAX_NAME = 50
 MAX_UNIT = 10
 MAX_COUNT = Decimal(9999)
+MIN_COUNT = Decimal("0.01")
+MAX_REQUEST_KEY = 100
+UNSET_PLACE = "안 정함"
+# 새 상태로 쓰는 줄(`UseStock.left`).
+STATES = (Amount.PLENTY, Amount.LITTLE, Amount.NONE)
 
 
 @dataclass(frozen=True, slots=True)
 class AddStock:
     name: str
     place: str = StockItem.Place.UNSET
-    amount: str = StockItem.Amount.UNKNOWN
+    amount: str = Amount.UNKNOWN
     count: Decimal | None = None
     unit: str = ""
     expires_on: date | None = None
     expires_estimated: bool = False
+    # 비면 오늘(한국 날짜).
+    bought_on: date | None = None
 
 
-def _checked(change: AddStock) -> tuple[AddStock, dict[str, str]]:
-    """다듬은 값과 칸별 까닭."""
-    wrong: dict[str, str] = {}
-    name, unit = change.name.strip(), change.unit.strip()
+@dataclass(frozen=True, slots=True)
+class UseStock:
+    """쓴 것. `count`(개수) 나 `left`(새 상태) 중 하나를 보낸다.
+
+    `item_id` 가 없으면 이름이 같은 줄 가운데 기한 이른 것부터(기한 없는 줄은 맨 뒤) 쓴다."""
+
+    name: str = ""
+    item_id: str | None = None
+    version: int | None = None
+    count: Decimal | None = None
+    unit: str = ""
+    left: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateStock:
+    """보낸 칸만 고친다. `version` 은 고치기 전에 읽은 줄의 값이다."""
+
+    item_id: str
+    version: int
+    name: str | None = None
+    place: str | None = None
+    amount: str | None = None
+    count: Decimal | None = None
+    unit: str = ""
+    expires_on: date | None = None
+    expires_estimated: bool = False
+    clear_expires: bool = False
+    bought_on: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveStock:
+    item_id: str
+    version: int
+
+
+type StockChange = AddStock | UseStock | UpdateStock | RemoveStock
+
+
+def row_data(row_id: str, values: Values) -> dict[str, object]:
+    """줄의 모양 — 화면과 MCP 가 같이 쓴다. `version` 을 고치기·빼기에 그대로 보낸다."""
+
+    def amount(prefix: str) -> dict[str, object]:
+        count = values[f"{prefix}count"]
+        return {
+            "kind": values[f"{prefix}amount"],
+            "count": None if count is None else float(count),
+            "unit": values[f"{prefix}unit"],
+        }
+
+    expires = values["expires_on"]
+    return {
+        "id": row_id,
+        "version": values["version"],
+        "name": values["name"],
+        "place": values["place"] or UNSET_PLACE,
+        "amount": amount(""),
+        "arrived": amount("arrived_"),
+        "bought_on": values["bought_on"],
+        "expires": None
+        if expires is None
+        else {"date": expires, "estimated": values["expires_estimated"]},
+    }
+
+
+def stock_row(item: StockItem) -> dict[str, object]:
+    return row_data(str(item.pk), STOCK.snapshot(item))
+
+
+# ── 거절 ─────────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class Problem:
+    """몇 번째(0부터) 변경의 어느 칸이 왜 틀렸는지와, 판단에 쓸 지금 줄들."""
+
+    index: int
+    name: str
+    field: str
+    reason: str
+    rows: tuple[dict[str, object], ...] = ()
+
+
+class _Problems:
+    problems: tuple[Problem, ...]
+
+
+class ChangesRejected(InvalidArgs, _Problems):
+    """입력이 틀렸다."""
+
+
+class ChangesConflict(Conflict, _Problems):
+    """지금 재고로는 못 한다(남이 먼저 고침·모자람·단위 다름)."""
+
+
+def _row_line(row: dict[str, Any]) -> str:
+    amount = row["amount"]
+    count = None if amount["count"] is None else Decimal(str(amount["count"]))
+    due = row["expires"]["date"] if row["expires"] else "없음"
+    return (
+        f"[id {row['id']}, version {row['version']}] {row['name']} "
+        f"{amount_text(amount['kind'], count, amount['unit'])}, {row['place']}, 기한 {due}"
+    )
+
+
+def _rejection(problems: Sequence[Problem], *, conflict: bool) -> InvalidArgs | Conflict:
+    sentences = []
+    for problem in problems:
+        sentence = f"{problem.index + 1}번째({problem.name[:MAX_NAME]}): {problem.reason}"
+        if problem.rows:
+            sentence += " 지금 값: " + "; ".join(_row_line(row) for row in problem.rows)
+        sentences.append(sentence)
+    body = [
+        {"index": p.index, "field": p.field, "reason": p.reason, "rows": list(p.rows)}
+        for p in problems
+    ]
+    kind = ChangesConflict if conflict else ChangesRejected
+    error = kind(
+        "아무것도 저장하지 않았습니다. " + " / ".join(sentences),
+        fields={f"changes.{p.index}.{p.field}": [p.reason] for p in problems},
+        extra={"problems": json.dumps(body, ensure_ascii=False)},
+    )
+    error.problems = tuple(problems)
+    return error
+
+
+@dataclass
+class _Wrong(Exception):
+    """변경 하나가 틀렸다. 묶음 전체를 거절하려고 모은다."""
+
+    fields: dict[str, str]
+    rows: Sequence[StockItem] = field(default=())
+    conflict: bool = False
+
+
+# ── 값 다듬기 ────────────────────────────────────────────────────────────────
+
+
+def _name(name: str, wrong: dict[str, str]) -> str:
+    name = name.strip()
     if not name:
         wrong["name"] = "이름을 적어 주세요."
     elif len(name) > MAX_NAME:
         wrong["name"] = f"이름은 {MAX_NAME}자까지입니다."
-    if change.place not in StockItem.Place.values:
-        wrong["place"] = "보관할 곳이 틀렸습니다."
-    if change.expires_on is None and change.expires_estimated:
-        wrong["expires"] = "날짜를 골라 주세요."
-    if change.amount not in StockItem.Amount.values:
-        wrong["amount"] = "양이 틀렸습니다."
-    count = change.count
-    if change.amount != StockItem.Amount.COUNT:
-        count, unit = None, ""
-    elif count is None or not count.is_finite():
+    return name
+
+
+def _count(count: Decimal | None, minimum: Decimal, wrong: dict[str, str]) -> Decimal | None:
+    if count is None or not count.is_finite():
         wrong["count"] = "개수를 적어 주세요."
     elif count > MAX_COUNT:
         wrong["count"] = f"{MAX_COUNT} 이하로 적어 주세요."
-    elif count < Decimal("0.01"):
-        wrong["count"] = "1 이상 적어 주세요."
+    elif count < minimum:
+        wrong["count"] = "1 이상 적어 주세요." if minimum else "0 이상 적어 주세요."
     else:
-        count, unit = count.quantize(Decimal("0.01")), unit or "개"
-        if len(unit) > MAX_UNIT:
-            wrong["unit"] = f"단위는 {MAX_UNIT}자까지입니다."
-    return replace(change, name=name, count=count, unit=unit), wrong
+        return count.quantize(MIN_COUNT)
+    return count
 
 
-def apply_changes(principal: Principal, changes: Sequence[AddStock]) -> list[StockItem]:
-    """변경 목록을 한 번에 저장한다. 하나라도 틀리면 전부 저장하지 않는다."""
-    require(principal, "pantry.write")
-    cleaned: list[AddStock] = []
-    fields: dict[str, list[str]] = {}
-    reasons: list[str] = []
-    for index, change in enumerate(changes):
-        checked, wrong = _checked(change)
-        cleaned.append(checked)
-        for field, reason in wrong.items():
-            fields[f"changes.{index}.{field}"] = [reason]
-            reasons.append(f"{index + 1}번째({checked.name[:MAX_NAME]}): {reason}")
-    if fields:
-        raise InvalidArgs("아무것도 저장하지 않았습니다. " + " / ".join(reasons), fields=fields)
+def _amount(
+    amount: str, count: Decimal | None, unit: str, minimum: Decimal, wrong: dict[str, str]
+) -> tuple[Decimal | None, str]:
+    """개수가 아니면 개수와 단위를 비운다."""
+    if amount not in Amount.values:
+        wrong["amount"] = "양이 틀렸습니다."
+    if amount != Amount.COUNT:
+        return None, ""
+    count, unit = _count(count, minimum, wrong), unit.strip() or "개"
+    if len(unit) > MAX_UNIT:
+        wrong["unit"] = f"단위는 {MAX_UNIT}자까지입니다."
+    return count, unit
+
+
+def _place(place: str, wrong: dict[str, str]) -> str:
+    if place not in StockItem.Place.values:
+        wrong["place"] = "보관할 곳이 틀렸습니다."
+    return place
+
+
+# ── 줄 찾기 ──────────────────────────────────────────────────────────────────
+
+
+def _use_order(item: StockItem) -> tuple[bool, date, date, int]:
+    """기한 이른 것부터, 기한 없는 줄은 맨 뒤."""
+    return (item.expires_on is None, item.expires_on or date.max, item.bought_on, item.pk)
+
+
+def _was_used_up(draft: Draft, item: StockItem) -> bool:
+    """이 묶음 전부터 다 쓴 줄. 이 묶음이 다 쓴 줄은 거절할 때 지금 값을 알려 줘야 해 남긴다."""
+    stored = draft.stored(STOCK, item)
+    return stored is not None and stored["count"] is not None and Decimal(stored["count"]) == 0
+
+
+def _item(draft: Draft, item_id: str, version: int | None) -> StockItem:
+    """이 집의 줄. `version` 을 보냈으면 그 값일 때만."""
+    digits = len(item_id) <= 19 and item_id.isascii() and item_id.isdigit()
+    number = int(item_id) if digits else 0
+    item = StockItem.objects.filter(pk=number).first() if 0 < number < 2**63 else None
+    if item is None:
+        raise _Wrong({"id": "그 줄이 없습니다."})
+    stored = draft.stored(STOCK, item)
+    if version is not None and stored is not None and version != stored["version"]:
+        raise _Wrong({"version": "다른 사람이 먼저 고쳤습니다."}, [item], conflict=True)
+    return item
+
+
+# ── 변경 하나 ────────────────────────────────────────────────────────────────
+
+
+def _add(draft: Draft, change: AddStock) -> None:
+    wrong: dict[str, str] = {}
+    name = _name(change.name, wrong)
+    place = _place(change.place, wrong)
+    if change.expires_on is None and change.expires_estimated:
+        wrong["expires"] = "날짜를 골라 주세요."
+    count, unit = _amount(change.amount, change.count, change.unit, MIN_COUNT, wrong)
+    if wrong:
+        raise _Wrong(wrong)
+    # 새로 들이면 같은 이름의 「없음」 줄을 대신한다.
+    for out in StockItem.objects.filter(name=name, amount=Amount.NONE):
+        draft.delete(STOCK, out)
     added_at = now()
-    with transaction.atomic():
-        return [
-            StockItem.objects.create(
-                name=change.name,
-                place=change.place,
-                amount=change.amount,
-                count=change.count,
-                unit=change.unit,
-                expires_on=change.expires_on,
-                expires_estimated=change.expires_estimated,
-                added_at=added_at,
-            )
-            for change in cleaned
-        ]
+    draft.create(
+        STOCK,
+        StockItem(
+            name=name,
+            place=place,
+            amount=change.amount,
+            count=count,
+            unit=unit,
+            arrived_amount=change.amount,
+            arrived_count=count,
+            arrived_unit=unit,
+            bought_on=change.bought_on or localdate(added_at),
+            expires_on=change.expires_on,
+            expires_estimated=change.expires_estimated,
+            added_at=added_at,
+        ),
+    )
+
+
+def _use(draft: Draft, change: UseStock) -> None:
+    if (change.count is None) == (change.left is None):
+        raise _Wrong({"count": "쓴 개수와 남은 상태 중 하나를 보내 주세요."})
+    if change.item_id is None:
+        wrong: dict[str, str] = {}
+        name = _name(change.name, wrong)
+        if wrong:
+            raise _Wrong(wrong)
+        rows = StockItem.objects.filter(name=name).exclude(amount=Amount.NONE)
+        held = sorted((item for item in rows if not _was_used_up(draft, item)), key=_use_order)
+        if not held:
+            raise _Wrong({"name": "재고에 없습니다."}, conflict=True)
+    else:
+        held = [_item(draft, change.item_id, change.version)]
+    if change.left is None:
+        _use_count(draft, change, held)
+    else:
+        _use_state(draft, change.left, held)
+
+
+def _use_count(draft: Draft, change: UseStock, held: list[StockItem]) -> None:
+    wrong: dict[str, str] = {}
+    wanted = _count(change.count, MIN_COUNT, wrong)
+    if wrong or wanted is None:
+        raise _Wrong(wrong)
+    counted = [item for item in held if item.count is not None]
+    if not counted:
+        raise _Wrong({"count": "개수로 적힌 줄이 아닙니다. 남은 상태를 보내 주세요."}, held, True)
+    unit = change.unit.strip()
+    usable = [item for item in counted if not unit or item.unit == unit]
+    if len({item.unit for item in usable}) != 1:
+        raise _Wrong({"unit": "단위가 다릅니다."}, held, True)
+    left = sum((item.count for item in usable if item.count is not None), Decimal(0))
+    if wanted > left:
+        shown = amount_text(Amount.COUNT, left, usable[0].unit)
+        raise _Wrong({"count": f"남은 양은 {shown}입니다."}, held, True)
+    for item in usable:
+        assert item.count is not None
+        taken = min(item.count, wanted)
+        if taken > 0:
+            draft.change(STOCK, item, count=item.count - taken)
+        wanted -= taken
+
+
+def _use_state(draft: Draft, left: str, held: list[StockItem]) -> None:
+    if left not in STATES:
+        raise _Wrong({"left": "상태가 틀렸습니다."})
+    stated = [item for item in held if item.count is None]
+    if not stated:
+        raise _Wrong({"left": "개수로 적힌 줄입니다. 쓴 개수를 보내 주세요."}, held, True)
+    draft.change(STOCK, stated[0], amount=left)
+
+
+def _update(draft: Draft, change: UpdateStock) -> None:
+    item = _item(draft, change.item_id, change.version)
+    wrong: dict[str, str] = {}
+    values: dict[str, object] = {}
+    if change.name is not None:
+        values["name"] = _name(change.name, wrong)
+    if change.place is not None:
+        values["place"] = _place(change.place, wrong)
+    if change.amount is not None:
+        count, unit = _amount(change.amount, change.count, change.unit, Decimal(0), wrong)
+        values |= {"amount": change.amount, "count": count, "unit": unit}
+        if item.arrived_amount == Amount.UNKNOWN:
+            values |= {"arrived_amount": change.amount, "arrived_count": count}
+            values["arrived_unit"] = unit
+    if change.clear_expires:
+        values |= {"expires_on": None, "expires_estimated": False}
+    elif change.expires_on is not None:
+        values |= {"expires_on": change.expires_on, "expires_estimated": change.expires_estimated}
+    if change.bought_on is not None:
+        values["bought_on"] = change.bought_on
+    if wrong:
+        raise _Wrong(wrong)
+    if any(getattr(item, name) != value for name, value in values.items()):
+        draft.change(STOCK, item, **values)
+
+
+def _apply(draft: Draft, change: StockChange) -> None:
+    match change:
+        case AddStock():
+            _add(draft, change)
+        case UseStock():
+            _use(draft, change)
+        case UpdateStock():
+            _update(draft, change)
+        case RemoveStock():
+            draft.delete(STOCK, _item(draft, change.item_id, change.version))
+
+
+def _label(change: StockChange) -> str:
+    """거절 문장에 적을 이름."""
+    if isinstance(change, AddStock | UseStock | UpdateStock) and change.name:
+        return change.name.strip()
+    item_id = getattr(change, "item_id", None)
+    return f"id {item_id}" if item_id else ""
+
+
+# ── 쓰기와 읽기 ──────────────────────────────────────────────────────────────
+
+
+def apply_changes(
+    principal: Principal, changes: Sequence[StockChange], *, request_key: str = ""
+) -> Saved:
+    """변경 목록을 한 묶음으로 저장한다. 하나라도 틀리면 전부 저장하지 않는다.
+
+    같은 `request_key` 가 다시 오면 저장하지 않고 처음 결과를 준다."""
+    require(principal, "pantry.write")
+    if len(request_key) > MAX_REQUEST_KEY:
+        raise InvalidArgs(
+            f"요청 키는 {MAX_REQUEST_KEY}자까지입니다.", fields={"request_key": ["too_long"]}
+        )
+    request_digest = batches.digest(changes) if request_key else ""
+    with batches.writing(principal) as draft:
+        if (first := batches.replay(principal, request_key, request_digest)) is not None:
+            return first
+        problems: list[Problem] = []
+        conflict = False
+        for index, change in enumerate(changes):
+            try:
+                _apply(draft, change)
+            except _Wrong as wrong:
+                # 거절하면 다 되돌아가므로 앞 변경이 고치기 전의 값을 알려 준다.
+                rows = tuple(
+                    row_data(str(item.pk), stored)
+                    for item in wrong.rows
+                    if (stored := draft.stored(STOCK, item)) is not None
+                )
+                conflict = conflict or wrong.conflict
+                for name, reason in wrong.fields.items():
+                    problems.append(Problem(index, _label(change), name, reason, rows))
+        if problems:
+            raise _rejection(problems, conflict=conflict)
+        return draft.commit(request_key=request_key, request_digest=request_digest)
+
+
+def undo(principal: Principal, batch_id: int) -> Saved:
+    """묶음 하나를 되돌린다. 되돌리기도 묶음이라 다시 되돌릴 수 있다."""
+    require(principal, "pantry.write")
+    with batches.writing(principal) as draft:
+        batch = Batch.objects.filter(pk=batch_id).first() if 0 < batch_id < 2**63 else None
+        if batch is None:
+            raise NotFound("그 묶음이 없습니다.")
+        batches.revert(draft, batch)
+        return draft.commit(undoes=batch)
 
 
 def list_stock(principal: Principal) -> list[StockItem]:
-    """떨어진 것은 뒤로, 그 앞은 기한 이른 순(기한 없는 줄은 뒤), 이름순."""
+    """다 쓴 줄(개수 0)은 뺀다. 「없음」은 뒤로, 그 앞은 기한 이른 순(기한 없는 줄은 뒤), 이름순."""
     require(principal, "pantry.read")
     return sorted(
-        StockItem.objects.all(),
+        StockItem.objects.exclude(count=0),
         key=lambda item: (
-            item.amount == StockItem.Amount.NONE,
+            item.amount == Amount.NONE,
             item.expires_on is None,
             item.expires_on or date.max,
             item.name,

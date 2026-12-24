@@ -72,7 +72,9 @@ def test_deleting_a_home_removes_only_its_rows(idp: Idp) -> None:
 
     assert not Tenant.objects.filter(pk=mine.pk).exists()
     assert set(_rows(mine).values()) == {0}
-    assert _rows(theirs) == kept and all(kept[t] for t in ("stock.StockItem", "kit_perm.Invite"))
+    assert _rows(theirs) == kept and all(
+        kept[t] for t in ("stock.StockItem", "stock.Batch", "stock.Change", "kit_perm.Invite")
+    )
     for person in (owner, family):
         assert homes.active_membership(person.pk) is None
     assert "집 만들기" in web.get("/").content.decode()

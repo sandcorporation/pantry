@@ -159,13 +159,13 @@ def add(request: HttpRequest) -> HttpResponse:
             expires_estimated=data["due"] == "est",
         )
         try:
-            added = services.apply_changes(current_principal(request), [change])
+            services.apply_changes(current_principal(request), [change])
         except InvalidArgs as error:
             for field, reasons in (error.fields or {}).items():
                 name = field.rsplit(".", 1)[-1]
                 form.add_error(name if name in form.fields else None, reasons[0])
         else:
-            request.session[NOTICE] = f"{with_eul(added[0].name)} 더했습니다."
+            request.session[NOTICE] = f"{with_eul(change.name.strip())} 더했습니다."
             return redirect("home")
     return render(request, "web/add.html", {"form": form, "home": tenant}, status=400)
 

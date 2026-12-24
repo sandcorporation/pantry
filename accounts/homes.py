@@ -32,6 +32,14 @@ def active_membership(user_pk: int | str) -> Membership | None:
     )
 
 
+def lock_home(tenant_id: str) -> None:
+    """트랜잭션 끝까지 그 집의 다른 쓰기를 세운다. 집 자료를 바꾸는 쪽은 이것을 맨 먼저 잡는다.
+
+    `FOR NO KEY UPDATE` 라 집을 가리키는 새 행(감사 기록 등)은 막지 않는다."""
+    if Tenant.objects.select_for_update(no_key=True).filter(pk=tenant_id).first() is None:
+        raise NotFound("집이 없다")
+
+
 def from_membership(request: HttpRequest) -> TenantCandidate | None:
     """키트 테넌트 해석기. 로그인한 사람(세션·토큰)의 활성 멤버십만 본다."""
     principal = session_principal(request)
