@@ -48,7 +48,11 @@ def test_static_files_are_served() -> None:
     design = web.get("/assets/design/v0.8.0/sandcorp.css")
     assert design.status_code == 200
     assert "immutable" in design["Cache-Control"]
-    assert web.get("/assets/app/app.css").status_code == 200
+    own = web.get("/assets/app/app.css")
+    assert own.status_code == 200
+    # 파일 응답은 끝까지 읽어야 닫힌다(안 닫힌 파일은 pytest 를 실패로 끝낸다).
+    for response in (design, own):
+        assert response.getvalue()
     assert web.get("/assets/../views.py").status_code == 400
 
 
