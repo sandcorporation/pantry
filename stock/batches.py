@@ -85,6 +85,7 @@ STOCK = Target(
         "expires_on",
         "expires_estimated",
         "added_at",
+        "used",
     ),
 )
 COOK = Target("cook", CookLog, ("cooked_on", "menu", "note"))

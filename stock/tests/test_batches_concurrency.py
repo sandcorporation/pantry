@@ -112,6 +112,20 @@ def test_the_same_request_key_at_once_saves_once_and_answers_alike(
     assert Batch.unscoped(reason="시험: 묶음 세기").count() == 1
 
 
+def test_the_same_purchase_sent_twice_at_once_is_stocked_once(
+    token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def send() -> Any:
+        return call(token, "apply_changes", add_args("두부")).json()["result"]
+
+    first, second = _overlap(monkeypatch, "create", send, send)
+
+    assert not first.get("isError")
+    assert second["structuredContent"]["error"] == "conflict"
+    assert list(_rows()) == ["두부"]
+    assert Batch.unscoped(reason="시험: 묶음 세기").count() == 1
+
+
 def test_batches_taking_rows_in_opposite_order_do_not_deadlock(
     token: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

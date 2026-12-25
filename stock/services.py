@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
+from django.db.models import QuerySet
 from django.utils.timezone import localdate
 from sandcorp_kit.audit.security import deny
 from sandcorp_kit.core.clock import now
@@ -40,6 +41,8 @@ MAX_COUNT = Decimal(9999)
 MIN_COUNT = Decimal("0.01")
 MAX_REQUEST_KEY = 100
 MAX_KEEP_DAYS = 3650
+# MCP 의 더하기가 겹침으로 보는 「최근에 들어온」 날수(한국 날짜).
+RECENT_DAYS = 3
 UNSET_PLACE = "안 정함"
 # 새 상태로 쓰는 줄(`UseStock.left`).
 STATES = (Amount.PLENTY, Amount.LITTLE, Amount.NONE)
@@ -56,6 +59,8 @@ class AddStock:
     expires_estimated: bool = False
     # 비면 오늘(한국 날짜).
     bought_on: date | None = None
+    # 「따로 산 것」. 최근에 들어온 같은 이름이 있어도 새 줄로 더한다(MCP 만 견준다).
+    separate: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,7 +79,11 @@ class UseStock:
 
 @dataclass(frozen=True, slots=True)
 class UpdateStock:
-    """보낸 칸만 고친다. `version` 은 고치기 전에 읽은 줄의 값이다."""
+    """보낸 칸만 고친다. `version` 은 고치기 전에 읽은 줄의 값이다.
+
+    `arrived_*` 는 들어온 양을 영수증에 맞춘다. 남은 양은 개수끼리(같은 단위)면 그 차이만큼 바뀌고
+    `amount` 를 함께 보낼 수 없다. 그 밖에는 쓴 적이 없으면 들어온 양과 같아지고, 쓴 적이 있으면
+    `amount`(남은 양)를 함께 보내야 한다. `arrived_unit` 이 비면 그 줄의 단위다."""
 
     item_id: str
     version: int
@@ -87,6 +96,9 @@ class UpdateStock:
     expires_estimated: bool = False
     clear_expires: bool = False
     bought_on: date | None = None
+    arrived_amount: str | None = None
+    arrived_count: Decimal | None = None
+    arrived_unit: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,9 +247,13 @@ def _row_line(row: dict[str, Any]) -> str:
             f"{amount_text(amount['kind'], count, amount['unit'])}, {row['place']}"
         )
     due = row["expires"]["date"] if row["expires"] else "없음"
+    arrived = row["arrived"]
+    brought = None if arrived["count"] is None else Decimal(str(arrived["count"]))
     return (
         f"[id {row['id']}, version {row['version']}] {row['name']} "
-        f"{amount_text(amount['kind'], count, amount['unit'])}, {row['place']}, 기한 {due}"
+        f"{amount_text(amount['kind'], count, amount['unit'])}, {row['place']}, 기한 {due}, "
+        f"들어온 양 {amount_text(arrived['kind'], brought, arrived['unit'])}, "
+        f"산 날 {row['bought_on']}"
     )
 
 
@@ -408,7 +424,7 @@ def _use_count(draft: Draft, change: UseStock, held: list[StockItem]) -> None:
         assert item.count is not None
         taken = min(item.count, wanted)
         if taken > 0:
-            draft.change(STOCK, item, count=item.count - taken)
+            draft.change(STOCK, item, count=item.count - taken, used=True)
         wanted -= taken
 
 
@@ -418,7 +434,7 @@ def _use_state(draft: Draft, left: str, held: list[StockItem]) -> None:
     stated = [item for item in held if item.count is None]
     if not stated:
         raise _Wrong({"left": "개수로 적힌 줄입니다. 쓴 개수를 보내 주세요."}, held, True)
-    draft.change(STOCK, stated[0], amount=left)
+    draft.change(STOCK, stated[0], amount=left, used=True)
 
 
 def _update(draft: Draft, change: UpdateStock) -> None:
@@ -443,7 +459,45 @@ def _update(draft: Draft, change: UpdateStock) -> None:
         values["bought_on"] = change.bought_on
     if wrong:
         raise _Wrong(wrong)
+    if change.arrived_amount is not None:
+        _match_arrived(item, change, change.arrived_amount, values)
     _set(draft, STOCK, item, values)
+
+
+def _was_used(item: StockItem) -> bool:
+    """쓴 적이 있는 줄: 「쓰기」가 남긴 표시가 있거나, 남은 양이 들어온 양과 다르다(손으로 고침)."""
+    remaining = (item.amount, item.count, item.unit)
+    return item.used or remaining != (item.arrived_amount, item.arrived_count, item.arrived_unit)
+
+
+def _match_arrived(
+    item: StockItem, change: UpdateStock, kind: str, values: dict[str, object]
+) -> None:
+    """들어온 양을 영수증에 맞추고 남은 양을 `values` 에 다시 셈한다. 이미 쓴 만큼은 그대로다."""
+    if kind == Amount.NONE:
+        raise _Wrong({"arrived": "들어온 양에는 「없음」을 쓸 수 없습니다."})
+    wrong: dict[str, str] = {}
+    sent_unit = change.arrived_unit.strip() or item.arrived_unit
+    count, unit = _amount(kind, change.arrived_count, sent_unit, MIN_COUNT, wrong)
+    if wrong:
+        raise _Wrong({"arrived": " ".join(wrong.values())})
+    if (
+        count is not None
+        and item.count is not None
+        and item.arrived_count is not None
+        and unit == item.unit == item.arrived_unit
+    ):
+        if change.amount is not None:
+            reason = "남은 양은 들어온 양의 차이로 셈합니다. 남은 양은 빼고 보내 주세요."
+            raise _Wrong({"amount": reason})
+        left = item.count + count - item.arrived_count
+        values["count"] = min(max(left, Decimal(0)), MAX_COUNT)
+    elif change.amount is None:
+        if _was_used(item):
+            reason = "이미 쓴 줄입니다. 남은 양을 여쭤 함께 보내 주세요."
+            raise _Wrong({"amount": reason}, [item], True)
+        values |= {"amount": kind, "count": count, "unit": unit}
+    values |= {"arrived_amount": kind, "arrived_count": count, "arrived_unit": unit}
 
 
 def _shopping_values(
@@ -533,6 +587,36 @@ def _label(change: AnyChange) -> str:
     return f"id {item_id}" if item_id else ""
 
 
+# ── 산 것 (MCP 로 들어온 더하기) ─────────────────────────────────────────────
+
+
+def _received_recently() -> QuerySet[StockItem]:
+    """최근에 들어온 줄. 다 쓴 줄과 「없음」 줄도 든다. 되돌려서 없어진 줄은 행이 없다."""
+    since = localdate(now()) - timedelta(days=RECENT_DAYS)
+    return StockItem.objects.filter(added_at__date__gte=since).order_by("added_at", "pk")
+
+
+def _refuse_received(change: AddStock, recent: Sequence[StockItem]) -> None:
+    """같은 장보기를 두 번 들이지 않게, 최근에 들어온 같은 이름이 있으면 그 줄들을 알려 준다."""
+    name = change.name.strip()
+    if rows := [item for item in recent if item.name == name]:
+        reason = (
+            "최근에 들어온 같은 이름이 있습니다. 같은 것이면 그 줄의 들어온 양을 맞추고, "
+            "「따로 산 것」(separate)이면 그렇게 밝혀 다시 보내 주세요."
+        )
+        raise _Wrong({"separate": reason}, rows, True)
+
+
+def _take_off_shopping(draft: Draft, changes: Sequence[AnyChange]) -> None:
+    """산 것과 같은 이름의 장보기 줄을 같은 묶음에서 뺀다. 이 요청이 적거나 고치는 줄은 둔다."""
+    bought = {change.name.strip() for change in changes if isinstance(change, AddStock)}
+    asked = {change.name.strip() for change in changes if isinstance(change, AddShopping)}
+    edited = {change.item_id for change in changes if isinstance(change, UpdateShopping)}
+    for line in ShoppingItem.objects.filter(name__in=bought - asked):
+        if str(line.pk) not in edited:
+            draft.delete(SHOPPING, line)
+
+
 # ── 쓰기와 읽기 ──────────────────────────────────────────────────────────────
 
 
@@ -547,7 +631,11 @@ def apply_changes(
 ) -> Saved:
     """변경 목록을 한 묶음으로 저장한다. 하나라도 틀리면 전부 저장하지 않는다.
 
-    같은 `request_key` 가 다시 오면 저장하지 않고 처음 결과를 준다."""
+    같은 `request_key` 가 다시 오면 저장하지 않고 처음 결과를 준다.
+
+    MCP 로 들어온 `AddStock` 은 산 것이다: 최근에 들어온 같은 이름이 있으면 거절하고(`separate` 면
+    더한다), 저장할 때 장보기의 같은 이름 줄을 뺀다. 웹의 더하기는 사람이 목록을 보고 하므로 둘 다
+    하지 않는다."""
     if any(isinstance(change, UpdateHome) for change in changes):
         _require_manage(principal, "집 정보는 집주인만 고칩니다.")
     if not changes or not all(isinstance(change, UpdateHome) for change in changes):
@@ -562,8 +650,18 @@ def apply_changes(
             return first
         problems: list[Problem] = []
         conflict = False
+        by_ai = principal.via == "mcp"
+        # 이 묶음이 손대기 전의 줄에서 찾는다 — 변경의 차례에 따라 답이 달라지지 않는다.
+        names = {
+            change.name.strip()
+            for change in changes
+            if by_ai and isinstance(change, AddStock) and not change.separate
+        }
+        recent = list(_received_recently().filter(name__in=names)) if names else []
         for index, change in enumerate(changes):
             try:
+                if isinstance(change, AddStock) and not change.separate:
+                    _refuse_received(change, recent)
                 _apply(draft, change)
             except _Wrong as wrong:
                 # 거절하면 다 되돌아가므로 앞 변경이 고치기 전의 값을 알려 준다.
@@ -577,6 +675,8 @@ def apply_changes(
                     problems.append(Problem(index, _label(change), name, reason, rows))
         if problems:
             raise _rejection(problems, conflict=conflict)
+        if by_ai:
+            _take_off_shopping(draft, changes)
         return draft.commit(request_key=request_key, request_digest=request_digest)
 
 
@@ -663,6 +763,13 @@ def get_stock(principal: Principal, item_id: int) -> StockItem:
     if item is None:
         raise NotFound("그 줄이 없습니다.")
     return item
+
+
+def list_recent_stock(principal: Principal) -> list[StockItem]:
+    """최근에 들어온 줄(다 쓴 줄 포함, 들어온 차례). 이름이 조금 다른 겹침은 AI 가 이것을 보고
+    맞춘다."""
+    require(principal, "pantry.read")
+    return list(_received_recently())
 
 
 def list_stock(principal: Principal) -> list[StockItem]:

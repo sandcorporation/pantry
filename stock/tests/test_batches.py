@@ -92,6 +92,12 @@ def _batches() -> int:
     return Batch.unscoped(reason="시험: 묶음 세기").count()
 
 
+def _long_ago() -> None:
+    """지금 있는 줄을 최근에 들어온 것이 아니게 한다 — 같은 이름을 다시 더해도 겹침이 아니다."""
+    rows = StockItem.unscoped(reason="시험: 들어온 때")
+    rows.update(added_at=clock.now() - timedelta(days=4))
+
+
 # ── 쓰기 (시나리오 5) ────────────────────────────────────────────────────────
 
 
@@ -227,6 +233,7 @@ def test_undo_returns_the_whole_batch_and_can_itself_be_undone(token: str) -> No
         _add("간장", amount={"kind": "none"}),
         _add("우유", 1, "팩"),
     )
+    _long_ago()
     before = _stock(token)
     tofu, milk = (next(r for r in before if r["name"] == name) for name in ("두부", "우유"))
     saved = _apply(
@@ -308,6 +315,7 @@ def test_used_up_rows_leave_the_list_and_none_rows_are_replaced_by_a_new_add(tok
     assert (soy["name"], soy["amount"]["kind"]) == ("간장", "none")
     # 다 쓴 줄은 목록에서만 빠진다.
     assert StockItem.unscoped(reason="시험: 다 쓴 줄").get(name="두부").count == 0
+    _long_ago()
 
     saved = _apply(token, _add("간장", amount={"kind": "plenty"}))
 

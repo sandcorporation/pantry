@@ -48,6 +48,8 @@ class StockItem(TenantScoped):
     # 포장에 적힌 날짜가 아니라 어림한 것.
     expires_estimated = models.BooleanField(default=False)
     added_at = models.DateTimeField()
+    # 「쓰기」가 닿은 적이 있다. 상태를 그대로 두고 쓴 것(넉넉함 → 넉넉함)도 남는다.
+    used = models.BooleanField(default=False)
     # 묶음이 이 줄을 바꿀 때마다 오른다. 옛 값으로 고치기를 막는다.
     version = models.PositiveIntegerField(default=1)
 
