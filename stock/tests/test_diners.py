@@ -445,18 +445,19 @@ def test_mcp_reads_and_replaces_the_diner_list(token: str) -> None:
     result(call(token, "update_home", {"version": 1, "cannot_eat": ["우유"], "diners": both}))
 
     home = _home(token)
-    assert (home["diners"], home["cannot_eat"], home["dislikes"]) == (both, ["우유"], [])
+    read = [{**one, "can_eat": []} for one in both]
+    assert (home["diners"], home["cannot_eat"], home["dislikes"]) == (read, ["우유"], [])
 
     result(call(token, "update_home", {"version": 2, "people": 3}))
-    assert _home(token)["diners"] == both
+    assert _home(token)["diners"] == read
 
     saved = result(call(token, "update_home", {"version": 3, "diners": both[:1]}))
-    assert saved["changes"][0]["after"]["diners"] == both[:1]
+    assert saved["changes"][0]["after"]["diners"] == read[:1]
     batches = result(call(token, "list_changes"))["batches"]
-    assert batches[0]["changes"][0]["before"]["diners"] == both
+    assert batches[0]["changes"][0]["before"]["diners"] == read
 
     result(call(token, "undo_change", {"batch": saved["batch"]}))
-    assert _home(token)["diners"] == both
+    assert _home(token)["diners"] == read
 
 
 @pytest.mark.parametrize(

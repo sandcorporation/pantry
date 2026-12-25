@@ -6,6 +6,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 from django.utils.timezone import localdate
 from sandcorp_kit.core.clock import now
@@ -25,6 +26,13 @@ MAX_STEP = 500
 MAX_ITEMS = 50
 MAX_PEOPLE = 99
 HOME_LISTS = ("cannot_eat", "dislikes", "tools")
+MOVED = "다른 사람이 먼저 고쳤습니다."
+# 한 사람의 「못 먹는 것」과 「먹어도 되는 것」에 같은 글이 있을 때. 뒤의 것은 `can_eat` 을 안 보내
+# 저장된 값과 겹칠 때다.
+CLASHES = "못 먹는 것에도 같은 글이 있습니다. 한 칸에서만 남겨 주세요."
+CLASHES_WITH_STORED = (
+    "저장해 둔 먹어도 되는 것에 같은 글이 있습니다. 여기서 빼거나 먹어도 되는 것에서 지워 주세요."
+)
 
 
 @dataclass
@@ -120,11 +128,13 @@ class RemoveRecipe:
 
 @dataclass(frozen=True, slots=True)
 class Diner:
-    """먹는 사람 하나의 못 먹는 것·싫어하는 것. 로그인한 구성원과 잇지 않는다."""
+    """먹는 사람 하나의 못 먹는 것·먹어도 되는 것·싫어하는 것. 로그인한 구성원과 잇지 않는다."""
 
     nickname: str
     cannot_eat: Sequence[str] = ()
     dislikes: Sequence[str] = ()
+    # None 은 보내지 않은 것이다(빈 목록과 다르다) — 저장된 값을 두고, 견주지도 않는다.
+    can_eat: Sequence[str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,31 +225,66 @@ def _lines(lines: Sequence[str], key: str, limit: int, wrong: dict[str, str]) ->
     return kept
 
 
-def _diner(diner: Diner) -> tuple[dict[str, object], dict[str, str]]:
-    """저장할 꼴과 틀린 칸. 거절 까닭에 별명과 목록의 값을 싣지 않는다."""
+def read_diner(held: Mapping[str, Any]) -> dict[str, Any]:
+    """저장해 둔 사람을 읽는 꼴. `can_eat` 은 비면 적지 않으므로 없으면 빈 목록이다."""
+    return {**held, "can_eat": held.get("can_eat", [])}
+
+
+def _diner(
+    diner: Diner, held: Mapping[str, object] | None = None
+) -> tuple[dict[str, object], dict[str, str]]:
+    """저장할 꼴과 틀린 칸. 거절 까닭에 별명과 목록의 값을 싣지 않는다.
+
+    `held` 는 지금 저장된 그 사람이다. `can_eat` 을 안 보냈으면 그 값을 둔다."""
     wrong: dict[str, str] = {}
     nickname = diner.nickname.strip()
     if not nickname:
         wrong["nickname"] = "별명을 적어 주세요."
     elif len(nickname) > MAX_NAME:
         wrong["nickname"] = f"별명은 {MAX_NAME}자까지입니다."
-    kept: dict[str, object] = {"nickname": nickname}
-    for key, sent in (("cannot_eat", diner.cannot_eat), ("dislikes", diner.dislikes)):
-        kept[key] = list(dict.fromkeys(_lines(sent, key, MAX_NAME, wrong)))
-    return kept, wrong
+    can_eat = diner.can_eat
+    if can_eat is None:
+        can_eat = read_diner(held)["can_eat"] if held else []
+    lists = {
+        key: list(dict.fromkeys(_lines(sent, key, MAX_NAME, wrong)))
+        for key, sent in (
+            ("cannot_eat", diner.cannot_eat),
+            ("can_eat", can_eat),
+            ("dislikes", diner.dislikes),
+        )
+    }
+    if set(lists["cannot_eat"]) & set(lists["can_eat"]):
+        # 까닭은 보낸 칸에 붙인다.
+        if diner.can_eat is None:
+            wrong.setdefault("cannot_eat", CLASHES_WITH_STORED)
+        else:
+            wrong.setdefault("can_eat", CLASHES)
+    # 비면 적지 않는다 — 칸이 없던 때의 행과 같아, 바꾼 것 없는 저장이 묶음을 만들지 않는다.
+    if not lists["can_eat"]:
+        del lists["can_eat"]
+    return {"nickname": nickname, **lists}, wrong
 
 
-def _diners(diners: Sequence[Diner], wrong: dict[str, str]) -> list[dict[str, object]]:
-    """목록 전체. 거절 까닭은 몇 번째 사람의 어느 칸인지를 말한다."""
+def _diners(
+    diners: Sequence[Diner], stored: Sequence[Mapping[str, object]], wrong: dict[str, str]
+) -> list[dict[str, object]]:
+    """목록 전체. 거절 까닭은 몇 번째 사람의 어느 칸인지를 말한다.
+
+    `stored` 는 지금 저장된 목록이다. 안 보낸 `can_eat` 은 같은 별명의 값을 둔다."""
     if len(diners) > MAX_ITEMS:
         wrong["diners"] = f"사람은 {MAX_ITEMS}명까지입니다."
         return []
-    labels = {"cannot_eat": "못 먹는 것: ", "dislikes": "싫어하는 것: "}
+    labels = {
+        "cannot_eat": "못 먹는 것: ",
+        "can_eat": "먹어도 되는 것: ",
+        "dislikes": "싫어하는 것: ",
+    }
+    held = {one["nickname"]: one for one in stored}
     kept: list[dict[str, object]] = []
     seen: dict[object, int] = {}
     for index, diner in enumerate(diners):
         who, field = f"{index + 1}번째 사람", f"diners.{index}"
-        values, said = _diner(diner)
+        values, said = _diner(diner, held.get(diner.nickname.strip()))
         for key, reason in said.items():
             wrong[f"{field}.{key}"] = f"{who}의 {labels.get(key, '')}{reason}"
         if "nickname" not in said and (first := seen.setdefault(values["nickname"], index)) < index:
@@ -258,9 +303,10 @@ def _same_text(value: object) -> object:
 
 
 def same_diner(held: Mapping[str, object], diner: Diner) -> bool:
-    """`diner` 를 저장하면 `held` 와 같아지는가."""
-    values, _ = _diner(diner)
-    return all(_same_text(held[key]) == _same_text(value) for key, value in values.items())
+    """`diner` 를 저장하면 `held` 와 같아지는가. 안 보낸 `can_eat` 은 견주지 않는다."""
+    values, _ = _diner(diner, held)
+    was, then = read_diner(held), read_diner(values)
+    return all(_same_text(was[key]) == _same_text(then[key]) for key in was)
 
 
 def _read_position(diners: Sequence[Mapping[str, object]], read: Diner) -> int:
@@ -269,7 +315,7 @@ def _read_position(diners: Sequence[Mapping[str, object]], read: Diner) -> int:
     for index, held in enumerate(diners):
         if _same_text(held["nickname"]) == nickname and same_diner(held, read):
             return index
-    raise Wrong({"diner": "다른 사람이 먼저 고쳤습니다."}, conflict=True)
+    raise Wrong({"diner": MOVED}, conflict=True)
 
 
 def _changed_diners(
@@ -278,18 +324,25 @@ def _changed_diners(
     """지금 목록에서 그 사람만 바꾼 목록."""
     if isinstance(change, RemoveDiner):
         index = _read_position(diners, change.read)
+        # 「먹어도 되는 것」을 보지 못한 채 빼지 않는다 — 있으면 견주게 한다.
+        if change.read.can_eat is None and diners[index].get("can_eat"):
+            raise Wrong({"diner": MOVED}, conflict=True)
         return diners[:index] + diners[index + 1 :]
     values, wrong = _diner(change.diner)
     if wrong:
         raise Wrong(wrong)
     if isinstance(change, AddDiner):
         if change.again and any(held["nickname"] == change.again for held in diners):
-            raise Wrong({"diner": "다른 사람이 먼저 고쳤습니다."}, conflict=True)
+            raise Wrong({"diner": MOVED}, conflict=True)
         index = len(diners)
         if index >= MAX_ITEMS:
             raise Wrong({"diners": f"사람은 {MAX_ITEMS}명까지입니다."})
     else:
         index = _read_position(diners, change.read)
+        # 안 보낸 칸을 채운 값으로 다시 본다.
+        values, wrong = _diner(change.diner, diners[index])
+        if wrong:
+            raise Wrong(wrong)
     others = diners[:index] + diners[index + 1 :]
     if any(other["nickname"] == values["nickname"] for other in others):
         raise Wrong({"nickname": "이미 있는 별명입니다."})
@@ -348,7 +401,8 @@ def _recipe_values(change: AddRecipe | UpdateRecipe) -> Values:
     return values
 
 
-def _home_values(change: UpdateHome) -> Values:
+def _home_values(change: UpdateHome, stored: Sequence[Mapping[str, object]]) -> Values:
+    """`stored` 는 잠근 뒤 읽은 사람 목록이다."""
     wrong: dict[str, str] = {}
     values: Values = {}
     if change.name is not None:
@@ -359,7 +413,7 @@ def _home_values(change: UpdateHome) -> Values:
         if (sent := getattr(change, key)) is not None:
             values[key] = list(dict.fromkeys(_lines(sent, key, MAX_NAME, wrong)))
     if change.diners is not None:
-        values["diners"] = _diners(change.diners, wrong)
+        values["diners"] = _diners(change.diners, stored, wrong)
     if wrong:
         raise Wrong(wrong)
     return values
@@ -391,7 +445,7 @@ def apply(draft: Draft, change: RecordChange) -> None:
         case UpdateHome():
             info = _locked_home()
             _same_version(draft, HOME, info, change.version)
-            _save(draft, HOME, info, _home_values(change))
+            _save(draft, HOME, info, _home_values(change, info.diners))
         case AddDiner() | UpdateDiner() | RemoveDiner():
             info = _locked_home()
             _save(draft, HOME, info, {"diners": _changed_diners(info.diners, change)})
@@ -402,12 +456,15 @@ def apply(draft: Draft, change: RecordChange) -> None:
 
 def record_data(target: Target, row_id: str, values: Values) -> dict[str, object]:
     """줄의 모양 — 화면과 MCP 가 같이 쓴다. `version` 을 고치기·빼기에 그대로 보낸다."""
-    return {
+    data = {
         "id": row_id,
         "version": values["version"],
         # 칸이 생기기 전의 묶음에는 그 칸이 없다.
         **{name: values[name] for name in target.fields if name in values},
     }
+    if "diners" in data:
+        data["diners"] = [read_diner(diner) for diner in data["diners"]]
+    return data
 
 
 def row_of(target: Target, row: TenantScoped) -> dict[str, object]:

@@ -97,7 +97,7 @@ def test_the_family_adds_edits_and_removes_a_diner_one_at_a_time() -> None:
     boss, owner, kin, _, _ = household()
 
     form = opened(kin, NEW)
-    assert set(form) == {"request_key", "nickname", "cannot_eat", "dislikes"}
+    assert set(form) == {"request_key", "nickname", "cannot_eat", "can_eat", "dislikes"}
     assert "「나」나 실명 대신 부르는 별명을 적어 주세요" in page(kin.get(NEW))
     shown = followed(kin, added(kin, " 콩이 ", "땅콩", "가지, 오이, 가지"))
 
@@ -276,7 +276,7 @@ def test_a_person_removed_first_is_added_again_only_when_asked_to() -> None:
 
     assert refused.status_code == 409
     assert "<dd>가족: 뺐거나 별명을 바꿨습니다</dd>" in asked
-    assert "<dd>내 값: 못 먹는 것 없음 · 싫어하는 것 오이</dd>" in asked
+    assert "<dd>내 값: 못 먹는 것 없음 · 먹어도 되는 것 없음 · 싫어하는 것 오이</dd>" in asked
     assert 'value="mine">다시 더하기</button>' in asked
     assert held(owner) == [("첫째", [], [])]
 
@@ -312,7 +312,8 @@ def test_removing_a_person_changed_first_asks() -> None:
 
     asked = page(refused)
     assert refused.status_code == 409
-    assert "<dd>가족: 못 먹는 것 새우 · 싫어하는 것 없음</dd><dd>내 값: 뺌</dd>" in asked
+    was = "못 먹는 것 새우 · 먹어도 되는 것 없음 · 싫어하는 것 없음"
+    assert f"<dd>가족: {was}</dd><dd>내 값: 뺌</dd>" in asked
     assert 'value="mine">빼기</button>' in asked
     assert [name for name, _, _ in held(owner)] == ["콩이", "첫째"]
 
