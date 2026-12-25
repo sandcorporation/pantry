@@ -12,14 +12,47 @@ make migrate
 make run                  # http://127.0.0.1:8000
 ```
 
-로컬에서는 `DJANGO_DEBUG=1`, `DJANGO_SECRET_KEY`, `OIDC_*`, `MCP_RESOURCE` 를 채우고 DB 키는 비워 둔다.
+로컬에서는 `DJANGO_DEBUG=1`, `DJANGO_SECRET_KEY`, `OIDC_*`, `MCP_RESOURCE`, `PRIVACY_*`, `TERMS_*` 를 채우고 DB 키는 비워 둔다.
+
+## AI 연결
+
+1. AI 앱의 커넥터(원격 MCP) 설정에 `MCP_RESOURCE` 주소(`https://pantry.example.com/mcp`)를 더한다. 집 화면의 「내 AI 연결」에서 복사한다.
+2. 웹과 같은 계정으로 로그인한다. 집이 없으면 도구가 하나도 보이지 않는다.
+
+AI 앱은 인증 서버(`OIDC_ISSUER`)의 OAuth 클라이언트로 등록돼 있어야 하고, 액세스 토큰의 `aud` 는 `MCP_RESOURCE` 다.
+
+| 스코프 | 도구 |
+| --- | --- |
+| `pantry.read` | `get_pantry`, `get_recipe`, `list_changes` |
+| `pantry.write` | `apply_changes`, `finish_shopping`, `undo_change` |
+| `pantry.manage` | `update_home`(집주인만) |
+
+## 날마다 도는 일
+
+| 작업 | 시각(한국) | 일 |
+| --- | --- | --- |
+| `audit.events.purge` | 03:50 | 365일이 지난 감사·보안 기록 삭제 |
+| `accounts.webhooks.purge` | 03:40 | 7일이 지난 알림 번호·사라진 계정의 흔적 삭제 |
+| `mcp.purge_confirm_tokens` | 03:30 | 만료된 확인 토큰 기록 삭제 |
+| `accounts.homes.purge_empty` | 03:20 | 계정 합치기로 사람 없이 30일이 지난 집을 자료째 삭제 |
+| `accounts.sessions.purge` | 03:10 | 만료된 웹 세션 삭제 |
+
+운영 compose 의 `worker` 가 돌린다. 로컬에서 하나만: `uv run --locked python manage.py kit_jobs run audit.events.purge`
 
 ## 주소
 
 | 경로 | 쓰임 |
 | --- | --- |
 | `/` | 로그인·집 만들기·재고 |
+| `/add/`, `/stock/<번호>/` | 재고 더하기·고치기 |
+| `/shopping/`, `/shopping/<번호>/` | 장보기 목록·더하기·고치기 |
+| `/recipes/`, `/recipes/<번호>/` | 레시피 목록·읽기, 아래 주소에서 고치기·지우기 |
+| `/log/`, `/log/changes/` | 해 먹은 것·바뀐 것 |
+| `/house/` | 집 정보·구성원·초대 링크·AI 연결·로그아웃, 아래 주소에서 고치기·내보내기·나가기·집 지우기 |
+| `/undo/<묶음>/` | 되돌리기(POST) |
+| `/invite/` | 초대 받기. 링크는 `/invite/#<토큰>` |
 | `/kit/auth/social/sandcorp/callback/` | 로그인 콜백(인증 서버에 등록) |
+| `/webhooks/auth/` | 계정 탈퇴·합치기 알림(POST, 인증 서버에 등록) |
 | `/mcp` | MCP(POST) |
 | `/.well-known/oauth-protected-resource/mcp` | 보호 자원 메타데이터 |
 | `/healthz`, `/readyz` | 상태 점검 |
@@ -44,10 +77,12 @@ make run                  # http://127.0.0.1:8000
 | `OIDC_ID_TOKEN_ALG` | ID 토큰 서명 방식(기본 `EdDSA`) | `RS256` |
 | `OIDC_REDIRECT_URI` | 콜백 주소를 고정할 때 | `https://pantry.example.com/kit/auth/social/sandcorp/callback/` |
 | `OIDC_POST_LOGOUT_REDIRECT_URI` | 인증 서버 로그아웃 뒤 돌아올 주소 | `https://pantry.example.com/` |
+| `AUTH_WEBHOOK_SECRET` | 인증 서버가 알림에 서명하는 비밀값. 비면 알림을 모두 503 으로 거절한다 | |
 | `MCP_RESOURCE` \* | MCP 주소이자 토큰의 `aud` | `https://pantry.example.com/mcp` |
 | `MCP_ALLOWED_ORIGINS` | 브라우저에서 MCP 를 부를 Origin(쉼표) | |
 | `OUTBOUND_ALLOW` | 사설망 주소로 나가는 것을 허용할 대상(쉼표) | |
-| `PRIVACY_URL`, `TERMS_URL` \* | 개인정보처리방침·약관 링크 | `https://example.com/privacy` |
+| `PRIVACY_URL`, `TERMS_URL` \* | 개인정보처리방침·약관 링크. 비면 시작하지 않는다 | `https://example.com/privacy` |
+| `PRIVACY_DATE`, `TERMS_DATE` \* | 두 문서의 게시일(동의와 함께 저장). 날짜 꼴이 아니면 시작하지 않는다 | `2026-01-31` |
 | `BACKUP_STATUS_FILE`, `BACKUP_DESTINATION` \* | 백업 상태 파일과 백업 둘 곳 | |
 
 \* 는 비면 운영 compose 가 멈춘다.

@@ -1,0 +1,18 @@
+{% extends "web/base.html" %}
+{% block title %}바뀐 것 · Pantry{% endblock %}
+{% block main %}
+{% include "web/_log_tabs.html" %}
+{% if days %}
+  <div class="pt-days pt-read">
+    {% for day, items in days %}
+      <section>
+        <div class="sc-section-head"><h2 class="pt-h2">{{ day }}</h2></div>
+        <ul class="sc-list">{% for item in items %}{% include "web/_batch.html" %}{% endfor %}</ul>
+      </section>
+    {% endfor %}
+    {% if more %}<a class="sc-btn sc-btn--secondary pt-start" href="?n={{ more }}">더 보기</a>{% endif %}
+  </div>
+{% else %}
+  <div class="pt-empty"><p>기록이 없습니다</p></div>
+{% endif %}
+{% endblock %}

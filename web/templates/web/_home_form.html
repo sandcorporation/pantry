@@ -1,0 +1,42 @@
+{% with form=drawer.form %}
+<div class="sc-drawer-body">
+  {% if drawer.failure %}<div class="sc-alert sc-alert--error" role="alert">{{ drawer.failure }}</div>{% endif %}
+  <input type="hidden" name="version" value="{{ form.version.value|default_if_none:'' }}">
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-name">집 이름</label>
+    <input class="sc-input" id="f-name" name="name" value="{{ form.name.value|default_if_none:'' }}" maxlength="50" autocomplete="off"{% if form.name.errors %} aria-invalid="true" aria-describedby="e-name" autofocus{% endif %}>
+    {% include "web/_field_error.html" with errors=form.name.errors id="name" %}
+  </div>
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-people">인원 (명)</label>
+    <div class="pt-step">
+      <button type="button" class="sc-btn sc-btn--secondary" data-step="-1" data-for="f-people" data-min="1" aria-label="인원 줄이기" hidden>−</button>
+      <input class="sc-input" id="f-people" name="people" type="number" inputmode="numeric" min="1" max="99" value="{{ form.people.value|default_if_none:'' }}"{% if form.people.errors %} aria-invalid="true" aria-describedby="e-people"{% endif %}>
+      <button type="button" class="sc-btn sc-btn--secondary" data-step="1" data-for="f-people" aria-label="인원 늘리기" hidden>+</button>
+    </div>
+    {% include "web/_field_error.html" with errors=form.people.errors id="people" %}
+  </div>
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-cannot_eat">못 먹는 것</label>
+    <input class="sc-input" id="f-cannot_eat" name="cannot_eat" value="{{ form.cannot_eat.value|default_if_none:'' }}" autocomplete="off" aria-describedby="h-cannot_eat{% if form.cannot_eat.errors %} e-cannot_eat" aria-invalid="true{% endif %}">
+    <span class="sc-field-hint" id="h-cannot_eat">피해야 할 식재료 이름만 적어 주세요 · 쉼표로 나눕니다</span>
+    {% include "web/_field_error.html" with errors=form.cannot_eat.errors id="cannot_eat" %}
+  </div>
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-dislikes">싫어하는 것</label>
+    <input class="sc-input" id="f-dislikes" name="dislikes" value="{{ form.dislikes.value|default_if_none:'' }}" autocomplete="off" aria-describedby="h-dislikes{% if form.dislikes.errors %} e-dislikes" aria-invalid="true{% endif %}">
+    <span class="sc-field-hint" id="h-dislikes">쉼표로 나눕니다</span>
+    {% include "web/_field_error.html" with errors=form.dislikes.errors id="dislikes" %}
+  </div>
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-tools">조리 도구</label>
+    <input class="sc-input" id="f-tools" name="tools" value="{{ form.tools.value|default_if_none:'' }}" autocomplete="off" aria-describedby="h-tools{% if form.tools.errors %} e-tools" aria-invalid="true{% endif %}">
+    <span class="sc-field-hint" id="h-tools">쉼표로 나눕니다</span>
+    {% include "web/_field_error.html" with errors=form.tools.errors id="tools" %}
+  </div>
+</div>
+<div class="sc-drawer-foot">
+  <span class="pt-push"></span>
+  <button class="sc-btn">저장</button>
+</div>
+{% endwith %}

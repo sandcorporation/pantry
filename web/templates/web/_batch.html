@@ -1,0 +1,17 @@
+<li class="pt-batch{% if item.entry.undone %} is-undone{% endif %}" id="batch-{{ item.entry.id }}" tabindex="-1">
+  <div><span class="sc-list-meta">{{ item.time }} · {{ item.who }} · {{ item.via }}</span><h3>{{ item.title }}</h3></div>
+  <div>
+    {% if item.entry.undone %}<span class="sc-badge">되돌림</span>
+    {% elif item.entry.undoable %}
+      <form method="post" action="{% url 'undo' item.entry.id %}">
+        {% csrf_token %}<input type="hidden" name="next" value="{% url 'log-changes' %}">
+        <button class="sc-btn sc-btn--secondary sc-btn--sm" aria-label="{{ item.title }} 되돌리기">되돌리기</button>
+      </form>
+    {% endif %}
+  </div>
+  <ul class="pt-diff">{% for line in item.shown %}{% include "web/_diff_line.html" %}{% endfor %}</ul>
+  {% if item.hidden %}<details class="pt-more"><summary>{{ item.hidden|length }}개 더</summary><ul class="pt-diff">{% for line in item.hidden %}{% include "web/_diff_line.html" %}{% endfor %}</ul></details>{% endif %}
+  {% if item.entry.reason %}
+    <p class="pt-block">{{ item.entry.reason }}{% if item.first %} 먼저 되돌릴 것: <a href="#batch-{{ item.first.entry.id }}">{{ item.first.day }} {{ item.first.time }} {{ item.first.title }}</a>{% if item.others %} 외 {{ item.others }}개{% endif %}{% endif %}</p>
+  {% endif %}
+</li>

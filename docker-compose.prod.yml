@@ -35,6 +35,8 @@ services:
       MCP_RESOURCE: ${MCP_RESOURCE:?MCP_RESOURCE 가 없다}
       PRIVACY_URL: ${PRIVACY_URL:?PRIVACY_URL 가 없다}
       TERMS_URL: ${TERMS_URL:?TERMS_URL 가 없다}
+      PRIVACY_DATE: ${PRIVACY_DATE:?PRIVACY_DATE 가 없다}
+      TERMS_DATE: ${TERMS_DATE:?TERMS_DATE 가 없다}
       BACKUP_STATUS_FILE: ${BACKUP_STATUS_FILE:?BACKUP_STATUS_FILE 가 없다}
       BACKUP_DESTINATION: ${BACKUP_DESTINATION:?BACKUP_DESTINATION 가 없다}
     depends_on:
@@ -51,6 +53,20 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
+
+  # 날마다 도는 일(감사 기록 파기). 놓친 회차는 다음에 뜬 워커가 한 번 돈다.
+  worker:
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: unless-stopped
+    command: ["python", "manage.py", "kit_worker", "--id", "pantry-worker"]
 
 volumes:
   pgdata:

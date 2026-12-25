@@ -1,0 +1,37 @@
+{% extends "web/base.html" %}
+{% load assets %}
+{% block title %}초대 · Pantry{% endblock %}
+{% block mast %}{% include "web/_brand.html" %}{% endblock %}
+{% block main %}
+<div class="pt-solo">
+  {% if refused %}
+    <h1>들어갈 수 없습니다</h1>
+    <div class="sc-alert sc-alert--error" role="alert"><b class="sc-alert-title">{{ refused }}</b>{{ detail }}</div>
+    <a class="sc-btn sc-btn--block" href="{% url 'home' %}">{% if has_home %}내 집으로{% else %}새 집 만들기{% endif %}</a>
+    {% if request.user.is_authenticated %}{% include "web/_mine.html" %}{% endif %}
+  {% elif preview %}
+    <div>
+      <h1>「{{ preview.home_name }}」에 초대받았습니다</h1>
+      <p>재고·장보기·레시피·기록을 함께 보고 고칩니다.</p>
+    </div>
+    {% if request.user.is_authenticated %}
+      <form class="pt-solo pt-solo--foot" method="post" action="{% url 'invite-accept' %}">
+        {% csrf_token %}
+        <p class="pt-consent">계속하면 <a href="{{ terms_url }}">이용약관</a>과 <a href="{{ privacy_url }}">개인정보처리방침</a>에 동의합니다</p>
+        <button class="sc-btn sc-btn--block">들어가기</button>
+      </form>
+      {% include "web/_mine.html" %}
+    {% else %}
+      <a class="sc-btn sc-btn--block" href="{{ login_url }}">로그인 또는 가입</a>
+      <div class="pt-legal"><a href="{{ privacy_url }}">개인정보처리방침</a><a href="{{ terms_url }}">약관</a></div>
+    {% endif %}
+  {% else %}
+    <p>초대 링크를 여세요</p>
+    <a class="sc-btn sc-btn--block" href="{% url 'home' %}">처음으로</a>
+  {% endif %}
+  <form id="invite-token" method="post" action="{% url 'invite' %}" hidden>
+    {% csrf_token %}<input type="hidden" name="token">
+  </form>
+</div>
+<script src="{% asset 'app/invite.js' %}"></script>
+{% endblock %}

@@ -14,9 +14,13 @@ CSRF_COOKIE_SECURE = False
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 TEST_ISSUER = "https://idp.example.test/"
+OIDC_ISSUER = TEST_ISSUER
+AUTH_WEBHOOK_SECRET = "test-only-webhook-secret"
 MCP_RESOURCE = "https://pantry.example.test/mcp"
 PRIVACY_URL = "https://example.test/privacy"
 TERMS_URL = "https://example.test/terms"
+PRIVACY_DATE = "2026-01-02"
+TERMS_DATE = "2026-01-03"
 
 SANDCORP_KIT = {
     **SANDCORP_KIT,

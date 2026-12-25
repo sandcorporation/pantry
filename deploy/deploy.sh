@@ -19,8 +19,8 @@ compose() {
   docker compose -p pantry -f "$repo/docker-compose.prod.yml" --project-directory "$PANTRY_DEPLOY_DIR" "$@"
 }
 
-compose pull db web || exit 1
+compose pull db web worker || exit 1
 compose up -d --wait db || exit 1
 compose run --rm web python manage.py migrate --noinput || exit 1
 compose run --rm web python manage.py kit_check --deploy || exit 1
-compose up -d --wait web || exit 2
+compose up -d --wait web worker || exit 2

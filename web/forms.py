@@ -4,7 +4,7 @@ from typing import Any
 
 from django import forms
 
-from stock.services import MAX_NAME, MAX_UNIT
+from stock.services import MAX_NAME, MAX_REQUEST_KEY, MAX_UNIT
 
 COUNT_MISSING = "개수를 적어 주세요."
 DATE_MISSING = "날짜를 골라 주세요."
@@ -27,7 +27,37 @@ class HomeForm(forms.Form):
     )
 
 
-class AddForm(forms.Form):
+class RecipeForm(forms.Form):
+    """레시피 고치기. 재료는 같은 이름의 칸이 줄마다 있어 뷰가 읽는다."""
+
+    name = forms.CharField(required=False)
+    servings = forms.IntegerField(
+        error_messages={"required": "1 이상 적어 주세요.", "invalid": "1 이상 적어 주세요."}
+    )
+    steps = forms.CharField(required=False, strip=False)
+    version = forms.IntegerField(required=False)
+    request_key = forms.CharField(required=False, max_length=MAX_REQUEST_KEY)
+
+    @property
+    def first_error(self) -> str:
+        return next((name for name in self.fields if name in self.errors), "")
+
+
+class HomeInfoForm(HomeForm):
+    """집 정보 고치기. 목록은 쉼표로 나눈다. `version` 은 읽은 판."""
+
+    cannot_eat = forms.CharField(required=False)
+    dislikes = forms.CharField(required=False)
+    tools = forms.CharField(required=False)
+    version = forms.IntegerField(required=False)
+
+    def items(self, name: str) -> list[str]:
+        return [part.strip() for part in self.cleaned_data[name].split(",") if part.strip()]
+
+
+class StockForm(forms.Form):
+    """더하기와 고치기. `version` 은 읽은 줄의 판, `request_key` 는 두 번 누름을 막는다."""
+
     name = forms.CharField(required=False, max_length=MAX_NAME)
     amt = forms.CharField()
     count = forms.DecimalField(required=False, error_messages={"invalid": COUNT_MISSING})
@@ -35,9 +65,46 @@ class AddForm(forms.Form):
     place = forms.CharField(required=False)
     due = forms.ChoiceField(required=False, choices=[("", ""), ("print", ""), ("est", "")])
     date = forms.DateField(required=False, error_messages={"invalid": DATE_MISSING})
+    version = forms.IntegerField(required=False)
+    request_key = forms.CharField(required=False, max_length=MAX_REQUEST_KEY)
 
     def clean(self) -> dict[str, Any]:
         data = super().clean() or {}
         if data.get("due") and not data.get("date") and "date" not in self.errors:
             self.add_error("date", DATE_MISSING)
         return data
+
+    @property
+    def first_error(self) -> str:
+        """초점을 줄 칸."""
+        return next((name for name in self.fields if name in self.errors), "")
+
+
+class ShoppingForm(forms.Form):
+    """장보기 줄 고치기. `non` 은 「식재료 아님」."""
+
+    name = forms.CharField(required=False, max_length=MAX_NAME)
+    non = forms.BooleanField(required=False)
+    amt = forms.CharField()
+    count = forms.DecimalField(required=False, error_messages={"invalid": COUNT_MISSING})
+    unit = forms.CharField(required=False, max_length=MAX_UNIT)
+    place = forms.CharField(required=False)
+    # `keep` 은 겹친 고침 서랍의 단추 이름이다.
+    keep_days = forms.IntegerField(
+        required=False, error_messages={"invalid": "1 이상 적어 주세요."}
+    )
+    version = forms.IntegerField(required=False)
+    request_key = forms.CharField(required=False, max_length=MAX_REQUEST_KEY)
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or {}
+        # 식재료가 아니면 보이지 않는 칸은 보지 않는다.
+        if data.get("non"):
+            self.errors.pop("keep_days", None)
+            data["keep_days"] = None
+        return data
+
+    @property
+    def first_error(self) -> str:
+        """초점을 줄 칸."""
+        return next((name for name in self.fields if name in self.errors), "")

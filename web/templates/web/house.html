@@ -1,0 +1,70 @@
+{% extends "web/base.html" %}
+{% load assets %}
+{% block title %}집 · Pantry{% endblock %}
+{% block main %}
+<header class="sc-page-head"><div><h1 class="sc-page-head-title">{{ home.name }}</h1></div></header>
+<div class="pt-halves">
+  <section>
+    <div class="sc-section-head"><h2 class="pt-h2">집 정보</h2>{% if own %}<a class="sc-btn sc-btn--secondary sc-btn--sm" id="edit-home" href="{% url 'edit-home' %}"{% if notice.focus == 'edit-home' %} autofocus{% endif %}>고치기</a>{% endif %}</div>
+    <dl class="pt-dl">
+      <div><dt>인원</dt><dd>{{ info.people }}명</dd></div>
+      {% for label, value in lists %}<div><dt>{{ label }}</dt><dd>{% if value %}{{ value }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd></div>{% endfor %}
+    </dl>
+  </section>
+  <div class="pt-stack">
+    <section>
+      <div class="sc-section-head"><h2 class="pt-h2">구성원</h2></div>
+      <ul class="sc-list">
+        {% for member in members %}
+          <li class="pt-member">
+            <div><b class="sc-list-title">{{ member.name }}</b> <span class="sc-badge sc-badge--{% if member.is_owner %}info{% else %}neutral{% endif %}">{% if member.is_owner %}집주인{% else %}가족{% endif %}</span>{% if member.email %}<div class="pt-muted">{{ member.email }}</div>{% endif %}</div>
+            {% if own and not member.is_me %}<a class="sc-btn sc-btn--secondary sc-btn--sm" id="kick-{{ member.membership_id }}" href="{% url 'remove-member' member.membership_id %}" aria-label="{{ member.name }} 내보내기">내보내기</a>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% if own %}
+      <section>
+        <div class="sc-section-head">
+          <h2 class="pt-h2">초대 링크</h2>
+          <form method="post" action="{% url 'make-invite' %}">{% csrf_token %}<button class="sc-btn sc-btn--secondary sc-btn--sm" id="make-invite"{% if notice.focus == 'make-invite' %} autofocus{% endif %}>만들기</button></form>
+        </div>
+        {% if fresh %}
+          <div class="sc-alert pt-fresh" id="fresh-link" data-replace="{% url 'house' %}">
+            <label for="fresh"><b class="sc-alert-title">지금만 복사할 수 있습니다</b>7일 안에 한 번 쓸 수 있습니다.</label>
+            <div class="pt-copy"><input class="sc-input" id="fresh" readonly value="{{ fresh }}"><button type="button" class="sc-btn" data-copy="fresh" hidden>복사</button></div>
+            <span class="sc-visually-hidden" data-say="live">초대 링크를 만들었습니다. 지금만 복사할 수 있습니다.</span>
+          </div>
+        {% endif %}
+        {% if invites %}
+          <ul class="sc-list">
+            {% for invite in invites %}
+              <li class="pt-member">
+                <span>{{ invite.made }} 만듦 · {{ invite.until }}까지</span>
+                {% if invite.expired %}<span class="sc-badge sc-badge--neutral">만료</span>{% else %}<form method="post" action="{% url 'cancel-invite' invite.id %}">{% csrf_token %}<button class="sc-btn sc-btn--secondary sc-btn--sm" aria-label="{{ invite.until }}까지인 초대 링크 취소">취소</button></form>{% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% elif not fresh %}
+          <p class="pt-muted pt-house-empty">만든 링크가 없습니다</p>
+        {% endif %}
+      </section>
+    {% endif %}
+    <section id="ai">
+      <div class="sc-section-head"><h2 class="pt-h2">내 AI 연결</h2></div>
+      <p class="pt-house-text">AI 앱의 커넥터 설정에 이 주소를 붙여 넣으세요.</p>
+      <div class="pt-copy"><label class="sc-visually-hidden" for="mcp">AI 연결 주소</label><input class="sc-input" id="mcp" readonly value="{{ mcp_url }}"><button type="button" class="sc-btn" data-copy="mcp" hidden>복사</button></div>
+      <p class="pt-muted pt-house-text">연결한 AI는 재고·장보기·레시피를 읽고 고칩니다. 바뀐 것은 기록에서 되돌릴 수 있습니다.</p>
+    </section>
+    <section>
+      <div class="sc-section-head"><h2 class="pt-h2">내 계정</h2></div>
+      <form class="pt-account" method="post" action="{% url 'logout' %}">{% csrf_token %}<span>{{ request.user.email }}</span><button class="sc-btn sc-btn--secondary sc-btn--sm">로그아웃</button></form>
+    </section>
+    <section class="pt-leave">
+      {% if own %}<a class="sc-btn sc-btn--secondary sc-tone-danger" id="del-home" href="{% url 'delete-home' %}">집 지우기</a>{% else %}<a class="sc-btn sc-btn--secondary sc-tone-danger" id="leave" href="{% url 'leave-home' %}">집에서 나가기</a>{% endif %}
+    </section>
+  </div>
+</div>
+{% if confirm %}{% include "web/_confirm.html" %}{% endif %}
+<script src="{% asset 'app/house.js' %}" defer></script>
+{% endblock %}

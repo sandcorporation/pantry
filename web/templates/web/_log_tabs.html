@@ -1,0 +1,2 @@
+<header class="sc-page-head"><div><h1 class="sc-page-head-title">기록</h1></div></header>
+<nav class="sc-tabs" aria-label="기록 종류"><a href="{% url 'log' %}"{% if tab == 'cooked' %} aria-current="page"{% endif %}>해 먹은 것</a><a href="{% url 'log-changes' %}"{% if tab == 'changes' %} aria-current="page"{% endif %}>바뀐 것</a></nav>

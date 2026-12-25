@@ -22,6 +22,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "sandcorp_kit.core",
     "sandcorp_kit.audit",
+    # 날마다 도는 일(`kit_worker`). 감사 기록의 보관 기간 파기를 여기서 돌린다.
+    "sandcorp_kit.jobs",
     "sandcorp_kit.perm",
     "sandcorp_kit.auth",
     "sandcorp_kit.mcp",
@@ -32,6 +34,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "web.middleware.LoginFailureMiddleware",
     "sandcorp_kit.auth.middleware.CredentialBoundary",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -53,7 +56,13 @@ TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
         "APP_DIRS": True,
-        "OPTIONS": {"context_processors": ["django.template.context_processors.request"]},
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "web.nav.context",
+                "web.notices.context",
+            ]
+        },
     }
 ]
 
@@ -73,14 +82,19 @@ TIME_ZONE = "Asia/Seoul"
 LANGUAGE_CODE = "ko-kr"
 EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
 
+# 동의하는 두 문서. 주소나 게시일이 비었거나 날짜 꼴이 아니면 시작하지 않는다(accounts.legal).
 PRIVACY_URL = env.text("PRIVACY_URL")
 TERMS_URL = env.text("TERMS_URL")
+PRIVACY_DATE = env.text("PRIVACY_DATE")
+TERMS_DATE = env.text("TERMS_DATE")
 
 # ── 로그인: OIDC 발급자 하나 ─────────────────────────────────────────────────
 # 웹 로그인과 MCP 토큰의 발급자는 같은 문자열(`OIDC_ISSUER`)이어야 같은 사람이 같은 사용자가 된다.
 LOGIN_URL = "/"
 SCOPES = ["pantry.read", "pantry.write", "pantry.manage"]
-_ISSUER = env.text("OIDC_ISSUER")
+_ISSUER = OIDC_ISSUER = env.text("OIDC_ISSUER")
+# 인증 서버의 탈퇴·합치기 알림 서명 비밀값. 비면 알림을 모두 503 으로 거절한다.
+AUTH_WEBHOOK_SECRET = env.text("AUTH_WEBHOOK_SECRET")
 _CLIENT_ID = env.text("OIDC_CLIENT_ID")
 _CLIENT_SECRET = env.text("OIDC_CLIENT_SECRET")
 _REDIRECT_URI = env.text("OIDC_REDIRECT_URI")
@@ -126,9 +140,11 @@ SANDCORP_KIT: dict[str, Any] = {
         "ROLES": {
             "owner": {"name": "집주인"},
             "family": {"name": "가족", "scopes": ["pantry.read", "pantry.write"]},
-        }
+        },
+        # 지금 다른 집에 속한 사람은 초대를 받지 못한다.
+        "INVITE_CHECK": "accounts.invites.refuse_other_home",
     },
-    "AUDIT": {"TRUSTED_PROXIES": env.items("TRUSTED_PROXIES")},
+    "AUDIT": {"TRUSTED_PROXIES": env.items("TRUSTED_PROXIES"), "RETENTION": "365d"},
     "AUTH": {
         "MODES": ["session", "resource_server"],
         "TRUSTED_ISSUERS": _TRUSTED_ISSUERS,

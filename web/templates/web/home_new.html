@@ -1,19 +1,25 @@
 {% extends "web/base.html" %}
 {% block title %}집 만들기 · Pantry{% endblock %}
+{% block mast %}{% include "web/_brand.html" %}{% endblock %}
 {% block main %}
 <form class="pt-solo" method="post" action="{% url 'create-home' %}" novalidate>
   {% csrf_token %}
   <h1>집 만들기</h1>
+  {% if form.non_field_errors %}<div class="sc-alert sc-alert--error" role="alert">{{ form.non_field_errors.0 }}</div>{% endif %}
   <div>
     <div class="sc-field">
       <label class="sc-field-label" for="f-name">집 이름</label>
-      <input class="sc-input" id="f-name" name="name" value="{{ form.name.value|default_if_none:'' }}" maxlength="50" autocomplete="off">
-      {% if form.name.errors %}<span class="sc-field-error" role="alert">{{ form.name.errors.0 }}</span>{% endif %}
+      <input class="sc-input" id="f-name" name="name" value="{{ form.name.value|default_if_none:'' }}" maxlength="50" autocomplete="off"{% if form.name.errors %} aria-invalid="true" aria-describedby="e-name" autofocus{% endif %}>
+      {% include "web/_field_error.html" with errors=form.name.errors id="name" %}
     </div>
     <div class="sc-field">
       <label class="sc-field-label" for="f-people">인원 (명)</label>
-      <input class="sc-input" id="f-people" name="people" type="number" inputmode="numeric" min="1" max="99" value="{{ form.people.value|default_if_none:'' }}">
-      {% if form.people.errors %}<span class="sc-field-error" role="alert">{{ form.people.errors.0 }}</span>{% endif %}
+      <div class="pt-step">
+        <button type="button" class="sc-btn sc-btn--secondary" data-step="-1" data-for="f-people" data-min="1" aria-label="인원 줄이기" hidden>−</button>
+        <input class="sc-input" id="f-people" name="people" type="number" inputmode="numeric" min="1" max="99" value="{{ form.people.value|default_if_none:'' }}"{% if form.people.errors %} aria-invalid="true" aria-describedby="e-people"{% endif %}>
+        <button type="button" class="sc-btn sc-btn--secondary" data-step="1" data-for="f-people" aria-label="인원 늘리기" hidden>+</button>
+      </div>
+      {% include "web/_field_error.html" with errors=form.people.errors id="people" %}
     </div>
   </div>
   <p class="pt-consent">계속하면 <a href="{{ terms_url }}">이용약관</a>과 <a href="{{ privacy_url }}">개인정보처리방침</a>에 동의합니다</p>

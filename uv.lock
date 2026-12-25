@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -481,7 +481,7 @@ requires-dist = [
     { name = "django", specifier = ">=6.0,<6.1" },
     { name = "gunicorn", specifier = ">=23" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3" },
-    { name = "sandcorp-kit", extras = ["auth", "ninja", "mcp"], git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.21.0" },
+    { name = "sandcorp-kit", extras = ["auth", "ninja", "mcp"], git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.22.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -757,8 +757,8 @@ wheels = [
 
 [[package]]
 name = "sandcorp-kit"
-version = "0.21.0"
-source = { git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.21.0#8f446643f7fbb85fe64ab4ca98a1366d539207e0" }
+version = "0.22.0"
+source = { git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.22.0#a8bcfd5da1ec7859fbcd9af7bf4792bf8ad3fd5d" }
 dependencies = [
     { name = "django" },
 ]

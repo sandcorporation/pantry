@@ -1,0 +1,1 @@
+<li><span>{{ line.label }}</span><span>{{ line.prefix }}{% for before, after in line.parts %}{% if before is not None %}{{ before }} <span aria-hidden="true">→</span><span class="sc-visually-hidden">에서</span> {% endif %}{{ after }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span></li>

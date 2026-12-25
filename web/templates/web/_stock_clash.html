@@ -1,0 +1,11 @@
+<div class="sc-drawer-body">
+  {% for name, value in drawer.carried %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <p><b class="sc-list-title">{{ drawer.item_name }}</b></p>
+  <dl class="pt-dl pt-clash">
+    {% for label, theirs, mine in drawer.differences %}<div><dt>{{ label }}</dt><dd>{{ drawer.theirs|default:"가족" }}: {{ theirs }}</dd><dd>나: {{ mine }}</dd></div>{% endfor %}
+  </dl>
+</div>
+<div class="sc-drawer-foot">
+  <button class="sc-btn sc-btn--secondary" name="keep" value="theirs">{{ drawer.theirs|default:"가족" }} 값 그대로 두기</button>
+  <button class="sc-btn" name="keep" value="mine">내 값으로 바꾸기</button>
+</div>

@@ -1,0 +1,33 @@
+{% extends "web/base.html" %}
+{% block title %}{% if recipe %}{{ recipe.name }}{% else %}레시피{% endif %} · Pantry{% endblock %}
+{% block main %}
+{% if not recipe %}
+  <header class="sc-page-head"><div><h1 class="sc-page-head-title">레시피</h1></div></header>
+  <div class="pt-empty"><p>없는 레시피입니다</p><a href="{% url 'recipes' %}">레시피 목록</a></div>
+{% else %}
+  <nav aria-label="이동 경로"><ol class="sc-topbar-crumbs"><li><a class="pt-crumb" href="{% url 'recipes' %}">레시피</a></li><li><span aria-current="page">{{ recipe.name }}</span></li></ol></nav>
+  <header class="sc-page-head">
+    <div>
+      <h1 class="sc-page-head-title">{{ recipe.name }}</h1>
+      <p class="sc-page-head-sub">{{ recipe.servings }}인분</p>
+    </div>
+    <div class="sc-page-head-actions">
+      <form method="post" action="{% url 'delete-recipe' recipe.pk %}">
+        {% csrf_token %}<input type="hidden" name="version" value="{{ recipe.version }}"><input type="hidden" name="request_key" value="{{ request_key }}">
+        <button class="sc-btn sc-btn--secondary sc-btn--sm">지우기</button>
+      </form>
+      <a class="sc-btn sc-btn--secondary sc-btn--sm" id="edit-recipe" href="{% url 'edit-recipe' recipe.pk %}"{% if notice.focus == 'edit-recipe' %} autofocus{% endif %}>고치기</a>
+    </div>
+  </header>
+  <div class="pt-pair">
+    <section>
+      <div class="sc-section-head"><h2 class="pt-h2">재료</h2></div>
+      <ul class="sc-list">{% for line in recipe.ingredients %}<li class="pt-ingredient"><span>{{ line.name }}</span><span>{{ line.amount }}</span></li>{% endfor %}</ul>
+    </section>
+    <section>
+      <div class="sc-section-head"><h2 class="pt-h2">순서</h2></div>
+      <ol class="pt-steps">{% for step in recipe.steps %}<li><span>{{ step }}</span></li>{% endfor %}</ol>
+    </section>
+  </div>
+{% endif %}
+{% endblock %}
