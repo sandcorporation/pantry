@@ -1,5 +1,5 @@
 <div class="sc-drawer-body">
-  {% for name, value in drawer.carried.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  {% for name, value in drawer.carried %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   <p><b class="sc-list-title">{{ drawer.item_name }}</b></p>
   <dl class="pt-dl pt-clash">
     {% for label, theirs, mine in drawer.differences %}<div><dt>{{ label }}</dt><dd>가족: {{ theirs }}</dd><dd>나: {{ mine }}</dd></div>{% endfor %}

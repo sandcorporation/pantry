@@ -1,0 +1,12 @@
+{% extends "web/base.html" %}
+{% block title %}해 먹은 것 · Pantry{% endblock %}
+{% block main %}
+{% include "web/_log_tabs.html" %}
+{% if rows %}
+  <ul class="sc-list pt-read pt-flush">
+    {% for row, day in rows %}<li class="pt-cooked"><div><b class="sc-list-title">{{ row.menu }}</b><p>{{ row.note }}</p></div><span class="sc-list-meta">{{ day }}</span></li>{% endfor %}
+  </ul>
+{% else %}
+  <div class="pt-empty"><p>기록이 없습니다</p></div>
+{% endif %}
+{% endblock %}

@@ -6,12 +6,13 @@ from django.contrib.auth.models import User
 from django.db import DatabaseError
 from django.http import HttpRequest, HttpResponse, HttpResponseBase
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
 from django.views.static import serve
 from sandcorp_kit.auth.session import logout as end_session
 from sandcorp_kit.core.context import current_tenant_or_none
-from sandcorp_kit.core.errors import NotFound
+from sandcorp_kit.core.errors import NotFound, NotPermitted
 from sandcorp_kit.core.reverse import kit_reverse
 from sandcorp_kit.perm.check import current_principal
 
@@ -88,8 +89,14 @@ def undo(request: HttpRequest, batch_id: int) -> HttpResponse:
         return redirect("home")
     try:
         saved = services.undo(current_principal(request), batch_id)
-    except UndoBlocked:
-        tell(request, "뒤에 같은 항목이 바뀌어 되돌리지 못했습니다.", error=True)
+    except UndoBlocked as error:
+        # 먼저 되돌릴 묶음이 있으면 번호 대신 기록 화면이 보여 준다. 그 밖의 까닭은 그대로.
+        text = "뒤에 같은 항목이 바뀌어 되돌리지 못했습니다." if error.batches else str(error)
+        tell(request, text, error=True)
+        if target == reverse("log-changes"):
+            target += f"#batch-{batch_id}"
+    except NotPermitted as error:
+        tell(request, str(error), error=True)
     except NotFound:
         return HttpResponse("그 변경이 없습니다.", status=404, content_type="text/plain")
     except DatabaseError:

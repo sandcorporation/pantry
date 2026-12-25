@@ -17,6 +17,8 @@ class Item:
 ITEMS = (
     Item("stock", "재고", "home"),
     Item("shopping", "장보기", "shopping"),
+    Item("recipes", "레시피", "recipes"),
+    Item("log", "기록", "log"),
 )
 
 

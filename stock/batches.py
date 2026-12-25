@@ -9,7 +9,7 @@
 
 import hashlib
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
@@ -260,57 +260,141 @@ class UndoBlocked(Conflict):
         self.batches = list(batches)
 
 
-def undone_by(batch: Batch) -> Batch | None:
-    """이 묶음을 지금 되돌려 놓고 있는 묶음. 되돌리기를 다시 되돌렸으면 None."""
-    for undo in Batch.objects.filter(undoes=batch).order_by("-pk"):
-        if undone_by(undo) is None:
+@dataclass(frozen=True, slots=True)
+class Standing:
+    """묶음 하나를 지금 되돌릴 수 있는지."""
+
+    # 이 묶음을 지금 되돌려 놓고 있는 묶음.
+    undone_by: int | None
+    # 지금 값이 이 묶음이 남긴 값과 다른 줄이 있다.
+    differs: bool
+    # 먼저 되돌릴 묶음(최근 것부터).
+    first: tuple[int, ...]
+    # 값은 같아도 되돌리면 겹치는 이름(남의 줄이 가졌다).
+    taken: str
+
+
+def _undone_by(batch_id: int, undos: Mapping[int, Sequence[int]]) -> int | None:
+    """되돌리기를 다시 되돌렸으면 None."""
+    for undo in sorted(undos.get(batch_id, ()), reverse=True):
+        if _undone_by(undo, undos) is None:
             return undo
     return None
 
 
-def _differing(batch: Batch) -> list[Change]:
-    """지금 값이 이 묶음이 남긴 값과 다른 줄의 변경."""
-    changes = list(Change.objects.filter(batch=batch))
-    differing = []
+def _undos(after: int) -> dict[int, list[int]]:
+    """`after` 번 뒤의 되돌리기: 되돌려진 묶음 → 되돌린 묶음들. 되돌리기는 늘 뒤 번호다."""
+    undos: dict[int, list[int]] = {}
+    later = Batch.objects.filter(pk__gt=after, undoes__isnull=False)
+    for undone, undo in later.values_list("undoes_id", "pk"):
+        undos.setdefault(undone, []).append(undo)
+    return undos
+
+
+def _clashing_name(change: Change, held: frozenset[object]) -> str:
+    """고친 줄을 이전 이름으로 되돌릴 때 그 이름을 남의 줄이 가졌으면 그 이름."""
+    once = TARGETS[change.target].once
+    if not once or change.before is None or change.after is None:
+        return ""
+    value = change.before.get(once)
+    return str(value) if value in held else ""
+
+
+def standings(changes: Mapping[int, Sequence[Change]]) -> dict[int, Standing]:
+    """묶음 번호 → 그 묶음의 변경들을 받아 되돌릴 수 있는지 본다.
+
+    묶음이 몇 개든 질의 수는 같다."""
+    if not changes:
+        return {}
+    every = [change for mine in changes.values() for change in mine]
+    rows: dict[tuple[str, str], TenantScoped] = {}
+    owners: dict[str, list[tuple[object, str]]] = {}
     for key, target in TARGETS.items():
-        mine = [change for change in changes if change.target == key]
-        rows = target.rows([change.target_id for change in mine])
-        for change in mine:
-            row = rows.get(change.target_id)
-            current = None if row is None else target.snapshot(row)
-            if not target.same(change.after, current):
-                differing.append(change)
-    return differing
+        ids = {change.target_id for change in every if change.target == key}
+        if not ids:
+            continue
+        rows.update({(key, row_id): row for row_id, row in target.rows(list(ids)).items()})
+        if target.once:
+            held = target.model._default_manager.values_list(target.once, "pk")
+            owners[key] = [(value, str(pk)) for value, pk in held]
+
+    def differs(change: Change) -> bool:
+        target = TARGETS[change.target]
+        row = rows.get((change.target, change.target_id))
+        return not target.same(change.after, None if row is None else target.snapshot(row))
+
+    differing = {
+        number: {(c.target, c.target_id) for c in mine if differs(c)}
+        for number, mine in changes.items()
+    }
+    oldest = min(changes)
+    undos = _undos(oldest)
+    touched: dict[tuple[str, str], list[tuple[int, int | None]]] = {}
+    if moved := set().union(*differing.values()):
+        later = Change.objects.filter(
+            target_id__in={row_id for _, row_id in moved}, batch_id__gt=oldest
+        ).values_list("target", "target_id", "batch_id", "batch__undoes_id")
+        for key, row_id, number, undoes in later:
+            touched.setdefault((key, row_id), []).append((number, undoes))
+
+    found = {}
+    for number, mine in changes.items():
+        after = {
+            (other, undoes)
+            for row in differing[number]
+            for other, undoes in touched.get(row, ())
+            if other > number and _undone_by(other, undos) is None
+        }
+        # 되돌리기가 아닌 묶음이 있으면 그것만 준다.
+        first = [other for other, undoes in after if undoes is None]
+        first = first or [other for other, _ in after]
+        ids = {c.target_id for c in mine}
+        names = (
+            _clashing_name(c, frozenset(v for v, pk in owners.get(c.target, ()) if pk not in ids))
+            for c in mine
+        )
+        found[number] = Standing(
+            undone_by=_undone_by(number, undos),
+            differs=bool(differing[number]),
+            first=tuple(sorted(first, reverse=True)),
+            taken=next((name for name in names if name), ""),
+        )
+    return found
+
+
+def _standing(batch: Batch) -> Standing:
+    return standings({batch.pk: list(Change.objects.filter(batch=batch))})[batch.pk]
+
+
+def undone_by(batch: Batch) -> Batch | None:
+    """이 묶음을 지금 되돌려 놓고 있는 묶음. 되돌리기를 다시 되돌렸으면 None."""
+    number = _undone_by(batch.pk, _undos(batch.pk))
+    return None if number is None else Batch.objects.get(pk=number)
 
 
 def blockers(batch: Batch) -> list[Batch]:
     """되돌릴 수 있으면 빈 목록. 아니면 그 줄을 뒤에 고친 묶음(최근 것부터).
 
     되돌리기가 아닌 묶음이 있으면 그것만 준다."""
-    differing = _differing(batch)
-    if not differing:
-        return []
-    ids: set[int] = set()
-    for change in differing:
-        ids.update(
-            Change.objects.filter(
-                target=change.target, target_id=change.target_id, batch_id__gt=batch.pk
-            ).values_list("batch_id", flat=True)
-        )
-    later = [b for b in Batch.objects.filter(pk__in=ids).order_by("-pk") if undone_by(b) is None]
-    return [b for b in later if b.undoes_id is None] or later
+    return list(Batch.objects.filter(pk__in=_standing(batch).first).order_by("-pk"))
+
+
+CHANGED = "지금 값이 달라 되돌릴 수 없습니다."
+
+
+def name_taken(name: str) -> str:
+    return f"같은 이름의 줄이 이미 있어 되돌릴 수 없습니다: {name}"
 
 
 def revert(draft: Draft, batch: Batch) -> None:
     """`batch` 가 바꾼 줄을 이전 값으로. 지금 값이 하나라도 다르면 아무것도 안 바꾼다."""
-    if _differing(batch):
-        if (undo := undone_by(batch)) is not None:
-            raise UndoBlocked(
-                f"이미 되돌렸습니다. 다시 살리려면 되돌릴 묶음 번호: {undo.pk}", [undo.pk]
-            )
-        numbers = [later.pk for later in blockers(batch)]
+    standing = _standing(batch)
+    if standing.differs:
+        if (undo := standing.undone_by) is not None:
+            raise UndoBlocked(f"이미 되돌렸습니다. 다시 살리려면 되돌릴 묶음 번호: {undo}", [undo])
+        numbers = list(standing.first)
         if not numbers:
-            raise UndoBlocked("지금 값이 달라 되돌릴 수 없습니다.", [])
+            raise UndoBlocked(CHANGED, [])
         listed = ", ".join(str(number) for number in numbers)
         raise UndoBlocked(
             f"뒤에 같은 줄을 고친 묶음이 있습니다. 먼저 되돌릴 묶음 번호: {listed}", numbers
@@ -326,15 +410,14 @@ def revert(draft: Draft, batch: Batch) -> None:
         if change.before is None:
             draft.delete(target, target.rows([change.target_id])[change.target_id])
             continue
-        value = change.before.get(target.once)
-        taken = value in held[change.target]
         if change.after is None:
-            if taken:
+            value = change.before.get(target.once)
+            if value in held[change.target]:
                 draft.kept.append(str(value))
             else:
                 draft.restore(target, change.target_id, change.before)
-        elif taken:
-            raise UndoBlocked(f"같은 이름의 줄이 이미 있어 되돌릴 수 없습니다: {value}", [])
+        elif name := _clashing_name(change, held[change.target]):
+            raise UndoBlocked(name_taken(name), [])
         else:
             row = target.rows([change.target_id])[change.target_id]
             draft.change(target, row, **target.loaded(change.before))

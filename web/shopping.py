@@ -324,7 +324,7 @@ def _clash(
         "close": f"/shopping/#sh-{item_id}",
         "item_name": row["name"],
         "differences": differences,
-        "carried": carried,
+        "carried": list(carried.items()),
     }
     return page(request, current_tenant(), drawer, status=409)
 

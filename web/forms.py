@@ -27,6 +27,22 @@ class HomeForm(forms.Form):
     )
 
 
+class RecipeForm(forms.Form):
+    """레시피 고치기. 재료는 같은 이름의 칸이 줄마다 있어 뷰가 읽는다."""
+
+    name = forms.CharField(required=False)
+    servings = forms.IntegerField(
+        error_messages={"required": "1 이상 적어 주세요.", "invalid": "1 이상 적어 주세요."}
+    )
+    steps = forms.CharField(required=False, strip=False)
+    version = forms.IntegerField(required=False)
+    request_key = forms.CharField(required=False, max_length=MAX_REQUEST_KEY)
+
+    @property
+    def first_error(self) -> str:
+        return next((name for name in self.fields if name in self.errors), "")
+
+
 class StockForm(forms.Form):
     """더하기와 고치기. `version` 은 읽은 줄의 판, `request_key` 는 두 번 누름을 막는다."""
 

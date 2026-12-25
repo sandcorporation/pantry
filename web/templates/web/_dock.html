@@ -5,7 +5,7 @@
       <span class="sc-savebar-actions">
         {% if notice.undo %}
           <form method="post" action="{% url 'undo' notice.undo %}">
-            {% csrf_token %}<input type="hidden" name="next" value="{% for item in nav_items %}{% if item.key == current %}{% url item.url_name %}{% endif %}{% endfor %}">
+            {% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
             <button class="sc-btn sc-btn--secondary sc-btn--sm">되돌리기</button>
           </form>
         {% endif %}

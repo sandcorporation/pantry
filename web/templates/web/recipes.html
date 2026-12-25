@@ -1,0 +1,20 @@
+{% extends "web/base.html" %}
+{% block title %}레시피 · Pantry{% endblock %}
+{% block main %}
+<header class="sc-page-head">
+  <div>
+    <h1 class="sc-page-head-title">레시피</h1>
+    {% if recipes %}<p class="sc-page-head-sub">{{ recipes|length }}개</p>{% endif %}
+  </div>
+</header>
+{% if recipes %}
+  <ul class="sc-list pt-read pt-flush">
+    {% for recipe in recipes %}<li class="pt-li"><a class="pt-row" href="{% url 'recipe' recipe.pk %}"><span class="pt-row-name"><b>{{ recipe.name }}</b></span><span class="sc-list-meta">{{ recipe.servings }}인분</span></a></li>{% endfor %}
+  </ul>
+{% else %}
+  <div class="pt-empty">
+    <p>저장한 레시피가 없습니다</p>
+    <p class="pt-hint">AI에게 레시피를 저장해 달라고 하세요</p>
+  </div>
+{% endif %}
+{% endblock %}
