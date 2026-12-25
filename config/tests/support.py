@@ -40,8 +40,9 @@ class Idp:
         assert response.status_code == 302, response.content
         return User.objects.get(pk=client.session["_auth_user_id"])
 
-    def token(self, sub: str, scope: str = ALL_SCOPES, **claims: Any) -> str:
-        return self.mcp.token(sub, scope=scope, **claims)
+    def token(self, sub: str, scope: str = ALL_SCOPES, typ: str = "JWT", **claims: Any) -> str:
+        """`typ` 기본값은 로그인 서버가 액세스 토큰에 넣는 값이다."""
+        return self.mcp.token(sub, scope=scope, typ=typ, **claims)
 
 
 def rpc(
