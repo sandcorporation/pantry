@@ -9,6 +9,7 @@
     <input type="hidden" name="was_nickname" value="{{ read.nickname }}">
     {% for item in read.cannot_eat %}<input type="hidden" name="was_cannot_eat" value="{{ item }}">{% endfor %}
     {% for item in read.dislikes %}<input type="hidden" name="was_dislikes" value="{{ item }}">{% endfor %}
+    {% if read.can_eat is not None %}<input type="hidden" name="was_can_eat" value="">{% for item in read.can_eat %}<input type="hidden" name="was_can_eat" value="{{ item }}">{% endfor %}{% endif %}
   {% endif %}
   <div class="sc-field">
     <label class="sc-field-label" for="f-nickname">별명</label>
@@ -22,6 +23,14 @@
     <span class="sc-field-hint" id="h-cannot_eat">피해야 할 식재료 이름만 적어 주세요 · 쉼표로 나눕니다</span>
     {% if errors.cannot_eat %}<span class="sc-field-error" id="e-cannot_eat" role="alert">{{ errors.cannot_eat }}</span>{% endif %}
   </div>
+  {% if fields.can_eat is not None %}
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-can_eat">먹어도 되는 것</label>
+    <input class="sc-input" id="f-can_eat" name="can_eat" value="{{ fields.can_eat }}" autocomplete="off" aria-describedby="h-can_eat{% if errors.can_eat %} e-can_eat" aria-invalid="true{% endif %}"{% if focus == 'can_eat' %} autofocus{% endif %}>
+    <span class="sc-field-hint" id="h-can_eat">못 먹는 것과 헷갈리지만 괜찮은 것 · 쉼표로 나눕니다</span>
+    {% if errors.can_eat %}<span class="sc-field-error" id="e-can_eat" role="alert">{{ errors.can_eat }}</span>{% endif %}
+  </div>
+  {% endif %}
   <div class="sc-field">
     <label class="sc-field-label" for="f-dislikes">싫어하는 것</label>
     <input class="sc-input" id="f-dislikes" name="dislikes" value="{{ fields.dislikes }}" autocomplete="off" aria-describedby="h-dislikes{% if errors.dislikes %} e-dislikes" aria-invalid="true{% endif %}"{% if focus == 'dislikes' %} autofocus{% endif %}>

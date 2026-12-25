@@ -41,7 +41,7 @@ DINERS_NOT_SAVED = (
 )
 LISTS = ("cannot_eat", "dislikes", "tools")
 LIST_LABELS = ("모두 · 못 먹는 것", "모두 · 싫어하는 것", "조리 도구")
-DINER_KEYS = ("nickname", "cannot_eat", "dislikes")
+DINER_KEYS = ("nickname", "cannot_eat", "can_eat", "dislikes")
 
 
 def _in_home[**P](
@@ -255,15 +255,20 @@ class DinerFields:
     nickname: str = ""
     cannot_eat: str = ""
     dislikes: str = ""
+    # None 은 이 칸이 없던 때 연 화면이다 — 다시 그려도 칸을 두지 않는다.
+    can_eat: str | None = ""
 
     def diner(self) -> services.Diner:
         return services.Diner(
-            self.nickname.strip(), split_list(self.cannot_eat), split_list(self.dislikes)
+            self.nickname.strip(),
+            split_list(self.cannot_eat),
+            split_list(self.dislikes),
+            None if self.can_eat is None else split_list(self.can_eat),
         )
 
 
 def _stored(diner: Mapping[str, object]) -> services.Diner:
-    return services.Diner(**diner)  # type: ignore[arg-type]  # 저장해 둔 꼴 그대로다
+    return services.Diner(**records.read_diner(diner))
 
 
 def _read(request: HttpRequest) -> services.Diner | None:
@@ -274,6 +279,8 @@ def _read(request: HttpRequest) -> services.Diner | None:
         request.POST["was_nickname"],
         request.POST.getlist("was_cannot_eat"),
         request.POST.getlist("was_dislikes"),
+        # 새 화면은 비어 있어도 빈 값 하나를 싣는다.
+        request.POST.getlist("was_can_eat") if "was_can_eat" in request.POST else None,
     )
 
 
@@ -326,9 +333,11 @@ def _diner_drawer(
 
 
 def _diner_text(diner: services.Diner) -> str:
-    avoid = ", ".join(diner.cannot_eat) or "없음"
-    hate = ", ".join(diner.dislikes) or "없음"
-    return f"못 먹는 것 {avoid} · 싫어하는 것 {hate}"
+    lists = [("못 먹는 것", diner.cannot_eat)]
+    if diner.can_eat is not None:
+        lists.append(("먹어도 되는 것", diner.can_eat))
+    lists.append(("싫어하는 것", diner.dislikes))
+    return " · ".join(f"{label} {', '.join(items) or '없음'}" for label, items in lists)
 
 
 def _diner_clash(
@@ -340,27 +349,28 @@ def _diner_clash(
     mine = fields.diner()
     values = [("nickname", mine.nickname), ("intent", "remove" if remove else "save")]
     values += [("cannot_eat", fields.cannot_eat), ("dislikes", fields.dislikes)]
+    if fields.can_eat is not None:
+        values.append(("can_eat", fields.can_eat))
     if number:
         now_is = diners[number - 1]
         values.append(("was_nickname", now_is.nickname))
         values += [("was_cannot_eat", item) for item in now_is.cannot_eat]
         values += [("was_dislikes", item) for item in now_is.dislikes]
+        # 안 보낸 칸은 견주지 않는다. 빼기는 지금 값을 보이므로 본 것이다.
+        if mine.can_eat is not None or remove:
+            values += [("was_can_eat", item) for item in ("", *(now_is.can_eat or ()))]
         if remove:
             differences = [("사람", _diner_text(now_is), "뺌")]
             yes = "빼기"
         else:
-            pairs = [
-                ("별명", now_is.nickname, mine.nickname),
-                (
-                    "못 먹는 것",
-                    ", ".join(now_is.cannot_eat) or "없음",
-                    ", ".join(dict.fromkeys(mine.cannot_eat)) or "없음",
-                ),
-                (
-                    "싫어하는 것",
-                    ", ".join(now_is.dislikes) or "없음",
-                    ", ".join(dict.fromkeys(mine.dislikes)) or "없음",
-                ),
+            lists = [("못 먹는 것", now_is.cannot_eat, mine.cannot_eat)]
+            if mine.can_eat is not None:
+                lists.append(("먹어도 되는 것", now_is.can_eat or (), mine.can_eat))
+            lists.append(("싫어하는 것", now_is.dislikes, mine.dislikes))
+            pairs = [("별명", now_is.nickname, mine.nickname)]
+            pairs += [
+                (label, ", ".join(now) or "없음", ", ".join(dict.fromkeys(my)) or "없음")
+                for label, now, my in lists
             ]
             differences = [pair for pair in pairs if pair[1] != pair[2]]
             yes = "내 값으로 바꾸기"
@@ -395,7 +405,12 @@ def _diner_clash(
 def _save_diner(request: HttpRequest, number: int) -> HttpResponse:
     """`number` 가 0 이면 더하기."""
     principal = current_principal(request)
-    fields = DinerFields(*(request.POST.get(key, "") for key in DINER_KEYS))
+    fields = DinerFields(
+        request.POST.get("nickname", ""),
+        request.POST.get("cannot_eat", ""),
+        request.POST.get("dislikes", ""),
+        request.POST.get("can_eat"),
+    )
     read = _read(request) if number else None
     again = request.POST.get("again", "") if number else ""
     if request.POST.get("keep") == "theirs":
@@ -466,7 +481,12 @@ def edit_diner(request: HttpRequest, number: int) -> HttpResponse:
         tell(request, "그 사람이 없습니다.", error=True, focus=ADD_DINER_BUTTON)
         return _page(request, status=404)
     diner = diners[number - 1]
-    fields = DinerFields(diner.nickname, ", ".join(diner.cannot_eat), ", ".join(diner.dislikes))
+    fields = DinerFields(
+        diner.nickname,
+        ", ".join(diner.cannot_eat),
+        ", ".join(diner.dislikes),
+        ", ".join(diner.can_eat or ()),
+    )
     return _diner_drawer(request, fields, number=number, read=diner, request_key=uuid4().hex)
 
 
