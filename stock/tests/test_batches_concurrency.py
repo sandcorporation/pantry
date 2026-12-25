@@ -4,18 +4,20 @@ import contextvars
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from typing import Any
 
 import pytest
 from django.contrib.auth.models import User
-from django.db import connection, connections
+from django.db import IntegrityError, connection, connections, transaction
 from django.test import Client
+from sandcorp_kit.core.principal import Principal
 
 from accounts.homes import create_home
 from config.tests.support import Idp, add_args, at_home, call, result
 from stock import services
 from stock.batches import Draft
-from stock.models import Batch, Recipe, StockItem
+from stock.models import Batch, Recipe, ShoppingItem, StockItem
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -40,11 +42,12 @@ def _overlap(
     pause_after: str,
     first: Callable[[], Any],
     second: Callable[[], Any],
+    owner: type = Draft,
 ) -> tuple[Any, Any]:
-    """`first` 를 `Draft.<pause_after>` 를 처음 지난 자리에 세우고, `second` 가 DB 잠금을
-    기다리기 시작한 것을 본 뒤 푼다."""
+    """`first` 를 `<owner>.<pause_after>`(기본 `Draft`)를 처음 지난 자리에 세우고,
+    `second` 가 DB 잠금을 기다리기 시작한 것을 본 뒤 푼다."""
     paused, release = threading.Event(), threading.Event()
-    original = getattr(Draft, pause_after)
+    original = getattr(owner, pause_after)
 
     def pausing(*args: Any, **kwargs: Any) -> Any:
         value = original(*args, **kwargs)
@@ -59,7 +62,7 @@ def _overlap(
         finally:
             connections.close_all()
 
-    monkeypatch.setattr(Draft, pause_after, pausing)
+    monkeypatch.setattr(owner, pause_after, pausing)
     with ThreadPoolExecutor(2) as pool:
         # 가짜 인증 서버는 contextvar 에 꽂혀 있다.
         one = pool.submit(contextvars.copy_context().run, run, first)
@@ -72,6 +75,23 @@ def _overlap(
         finally:
             release.set()
         return one.result(), two.result()
+
+
+@pytest.fixture
+def user(token: str) -> User:
+    return User.objects.get()
+
+
+def _as[T](user: User, service: Callable[[Principal], T]) -> Callable[[], T]:
+    def run() -> T:
+        with at_home(user) as principal:
+            return service(principal)
+
+    return run
+
+
+def _listed() -> list[ShoppingItem]:
+    return list(ShoppingItem.unscoped(reason="시험: 장보기 줄"))
 
 
 def _rows() -> dict[str, StockItem]:
@@ -151,3 +171,61 @@ def test_the_later_of_two_recipe_edits_of_one_version_is_refused(
 
     assert _overlap(monkeypatch, "change", serve(3), serve(4)) == ("saved", "conflict")
     assert Recipe.unscoped(reason="시험: 저장된 레시피").get().servings == 3
+
+
+def test_two_people_finishing_shopping_at_once_stock_it_once(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with at_home(user) as me:
+        services.apply_changes(me, [services.AddShopping("두부"), services.AddShopping("우유")])
+        for item in services.list_shopping(me):
+            services.check_shopping(me, str(item.pk), True)
+    finish = _as(user, services.finish_shopping)
+
+    first, second = _overlap(monkeypatch, "create", finish, finish)
+
+    assert [row["name"] for row in first.stocked] == ["두부", "우유"]
+    assert second == services.Finished(None, (), ())
+    assert sorted(_rows()) == ["두부", "우유"] and _listed() == []
+    # 더하기 하나, 장보기 끝 하나.
+    assert Batch.unscoped(reason="시험: 묶음 세기").count() == 2
+
+
+@pytest.mark.parametrize("checked", [True, False])
+def test_two_people_pressing_one_line_at_once_leave_the_value_they_pressed(
+    user: User, monkeypatch: pytest.MonkeyPatch, checked: bool
+) -> None:
+    with at_home(user) as me:
+        services.apply_changes(me, [services.AddShopping("두부")])
+        item_id = str(services.list_shopping(me)[0].pk)
+        services.check_shopping(me, item_id, not checked)
+    press = _as(user, lambda me: services.check_shopping(me, item_id, checked))
+
+    first, second = _overlap(monkeypatch, "save", press, press, owner=ShoppingItem)
+
+    assert first == second
+    assert [item.checked for item in _listed()] == [checked]
+
+
+def test_two_people_adding_one_name_at_once_leave_one_line(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def add(count: int) -> Callable[[], Any]:
+        change = services.AddShopping("두부", amount="count", count=Decimal(count))
+        return _as(user, lambda me: services.apply_changes(me, [change]))
+
+    _overlap(monkeypatch, "create", add(1), add(2))
+
+    assert [(item.name, item.count) for item in _listed()] == [("두부", Decimal(2))]
+
+
+def test_the_database_refuses_a_second_line_of_the_same_name(user: User) -> None:
+    with (
+        at_home(user),
+        pytest.raises(IntegrityError, match="stock_shopping_name_once"),
+        transaction.atomic(),
+    ):
+        ShoppingItem.objects.create(name="두부")
+        ShoppingItem.objects.create(name="두부")
+
+    assert _listed() == []

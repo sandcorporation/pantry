@@ -68,6 +68,42 @@ class StockItem(TenantScoped):
         return amount_text(self.amount, self.count, self.unit)
 
 
+class ShoppingItem(TenantScoped):
+    """장보기 목록의 한 줄. 한 집에 같은 이름은 하나다."""
+
+    name = models.CharField(max_length=50)
+    # 아니면 「장보기 끝」에 재고로 가지 않고 목록에서만 빠진다.
+    food = models.BooleanField(default=True)
+    # 살 양. 「없음」은 쓰지 않는다.
+    amount = models.CharField(max_length=7, choices=Amount.choices, default=Amount.UNKNOWN)
+    count = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    unit = models.CharField(max_length=10, blank=True, default="")
+    # 재고에 넣을 장소와 예상 보관 일수.
+    place = models.CharField(max_length=2, choices=StockItem.Place.choices, blank=True, default="")
+    keep_days = models.PositiveIntegerField(null=True, blank=True)
+    # 묶음이 아니라 `services.check_shopping` 이 바꾼다. 버전도 오르지 않는다.
+    checked = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [  # noqa: RUF012
+            # 커밋 때 본다 — 되돌리기가 이름을 맞바꾸는 도중에는 잠깐 겹친다.
+            models.UniqueConstraint(
+                fields=["tenant", "name"],
+                name="stock_shopping_name_once",
+                deferrable=models.Deferrable.DEFERRED,
+            ),
+            models.CheckConstraint(
+                condition=Q(amount="count", count__isnull=False)
+                | (~Q(amount="count") & Q(count__isnull=True)),
+                name="stock_shopping_count_only_for_count",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class Batch(TenantScoped):
     """묶음: 한 번에 저장된 변경 전체. 되돌리기의 단위이고 되돌리기도 묶음이다."""
 

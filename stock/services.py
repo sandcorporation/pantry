@@ -1,11 +1,11 @@
-"""재고의 읽기와 모든 쓰기·되돌리기. 웹과 MCP 가 같은 함수를 지난다.
+"""재고·장보기의 읽기와 모든 쓰기·되돌리기. 웹과 MCP 가 같은 함수를 지난다.
 
 해 먹은 기록·레시피·집 정보의 변경과 읽기는 `stock.records` 에 있다."""
 
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -13,12 +13,13 @@ from django.utils.timezone import localdate
 from sandcorp_kit.audit.security import deny
 from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.errors import Conflict, InvalidArgs, NotFound
+from sandcorp_kit.core.models import TenantScoped
 from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.perm.check import check, require
 
 from stock import batches
-from stock.batches import HOME, STOCK, TARGETS, Draft, Saved, Values
-from stock.models import Amount, Batch, Change, StockItem, amount_text
+from stock.batches import HOME, SHOPPING, STOCK, TARGETS, Draft, Saved, Target, Values
+from stock.models import Amount, Batch, Change, ShoppingItem, StockItem, amount_text
 
 # 다른 종류의 변경도 호출하는 쪽은 여기서 가져간다.
 from stock.records import AddCook as AddCook
@@ -38,6 +39,7 @@ MAX_UNIT = 10
 MAX_COUNT = Decimal(9999)
 MIN_COUNT = Decimal("0.01")
 MAX_REQUEST_KEY = 100
+MAX_KEEP_DAYS = 3650
 UNSET_PLACE = "안 정함"
 # 새 상태로 쓰는 줄(`UseStock.left`).
 STATES = (Amount.PLENTY, Amount.LITTLE, Amount.NONE)
@@ -94,19 +96,60 @@ class RemoveStock:
 
 
 type StockChange = AddStock | UseStock | UpdateStock | RemoveStock
-type AnyChange = StockChange | RecordChange
+
+
+@dataclass(frozen=True, slots=True)
+class AddShopping:
+    """장보기에 넣는다. 같은 이름의 줄이 있으면 보낸 칸이 그 줄의 새 값이 된다(더하지 않는다).
+
+    None 은 보내지 않은 칸이다. 새 줄에서는 식재료·「양 안 적음」·「안 정함」이 된다."""
+
+    name: str
+    food: bool | None = None
+    amount: str | None = None
+    count: Decimal | None = None
+    unit: str = ""
+    place: str | None = None
+    keep_days: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateShopping:
+    """보낸 칸만 고친다. `version` 은 고치기 전에 읽은 줄의 값이다."""
+
+    item_id: str
+    version: int
+    name: str | None = None
+    food: bool | None = None
+    amount: str | None = None
+    count: Decimal | None = None
+    unit: str = ""
+    place: str | None = None
+    keep_days: int | None = None
+    clear_keep_days: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveShopping:
+    item_id: str
+    version: int
+
+
+type ShoppingChange = AddShopping | UpdateShopping | RemoveShopping
+type AnyChange = StockChange | ShoppingChange | RecordChange
+
+
+def _amount_data(values: Values, prefix: str = "") -> dict[str, object]:
+    count = values[f"{prefix}count"]
+    return {
+        "kind": values[f"{prefix}amount"],
+        "count": None if count is None else float(count),
+        "unit": values[f"{prefix}unit"],
+    }
 
 
 def row_data(row_id: str, values: Values) -> dict[str, object]:
     """줄의 모양 — 화면과 MCP 가 같이 쓴다. `version` 을 고치기·빼기에 그대로 보낸다."""
-
-    def amount(prefix: str) -> dict[str, object]:
-        count = values[f"{prefix}count"]
-        return {
-            "kind": values[f"{prefix}amount"],
-            "count": None if count is None else float(count),
-            "unit": values[f"{prefix}unit"],
-        }
 
     expires = values["expires_on"]
     return {
@@ -114,8 +157,8 @@ def row_data(row_id: str, values: Values) -> dict[str, object]:
         "version": values["version"],
         "name": values["name"],
         "place": values["place"] or UNSET_PLACE,
-        "amount": amount(""),
-        "arrived": amount("arrived_"),
+        "amount": _amount_data(values),
+        "arrived": _amount_data(values, "arrived_"),
         "bought_on": values["bought_on"],
         "expires": None
         if expires is None
@@ -127,10 +170,30 @@ def stock_row(item: StockItem) -> dict[str, object]:
     return row_data(str(item.pk), STOCK.snapshot(item))
 
 
+def shopping_data(row_id: str, values: Values) -> dict[str, object]:
+    """장보기 줄의 모양."""
+    return {
+        "id": row_id,
+        "version": values["version"],
+        "name": values["name"],
+        "food": values["food"],
+        "amount": _amount_data(values),
+        "place": values["place"] or UNSET_PLACE,
+        "keep_days": values["keep_days"],
+        "checked": values["checked"],
+    }
+
+
+def shopping_row(item: ShoppingItem) -> dict[str, object]:
+    return shopping_data(str(item.pk), SHOPPING.snapshot(item))
+
+
 def data_of(target: str, row_id: str, values: Values) -> dict[str, object]:
     """묶음의 변경(`RowChange`) 한쪽의 줄 모양."""
     if target == STOCK.key:
         return row_data(row_id, values)
+    if target == SHOPPING.key:
+        return shopping_data(row_id, values)
     return record_data(TARGETS[target], row_id, values)
 
 
@@ -166,6 +229,11 @@ def _row_line(row: dict[str, Any]) -> str:
         return f"[id {row['id']}, version {row['version']}] {row.get('name') or row.get('menu')}"
     amount = row["amount"]
     count = None if amount["count"] is None else Decimal(str(amount["count"]))
+    if "expires" not in row:  # 장보기 줄
+        return (
+            f"[id {row['id']}, version {row['version']}] {row['name']} "
+            f"{amount_text(amount['kind'], count, amount['unit'])}, {row['place']}"
+        )
     due = row["expires"]["date"] if row["expires"] else "없음"
     return (
         f"[id {row['id']}, version {row['version']}] {row['name']} "
@@ -256,10 +324,20 @@ def _item(draft: Draft, item_id: str, version: int | None) -> StockItem:
     return find_row(draft, STOCK, StockItem, item_id, version)
 
 
+def _line(draft: Draft, item_id: str, version: int | None) -> ShoppingItem:
+    return find_row(draft, SHOPPING, ShoppingItem, item_id, version)
+
+
+def _set(draft: Draft, target: Target, row: TenantScoped, values: dict[str, object]) -> None:
+    """달라지는 것이 있을 때만 쓴다."""
+    if any(getattr(row, name) != value for name, value in values.items()):
+        draft.change(target, row, **values)
+
+
 # ── 변경 하나 ────────────────────────────────────────────────────────────────
 
 
-def _add(draft: Draft, change: AddStock) -> None:
+def _add(draft: Draft, change: AddStock) -> StockItem:
     wrong: dict[str, str] = {}
     name = _name(change.name, wrong)
     place = _place(change.place, wrong)
@@ -272,23 +350,22 @@ def _add(draft: Draft, change: AddStock) -> None:
     for out in StockItem.objects.filter(name=name, amount=Amount.NONE):
         draft.delete(STOCK, out)
     added_at = now()
-    draft.create(
-        STOCK,
-        StockItem(
-            name=name,
-            place=place,
-            amount=change.amount,
-            count=count,
-            unit=unit,
-            arrived_amount=change.amount,
-            arrived_count=count,
-            arrived_unit=unit,
-            bought_on=change.bought_on or localdate(added_at),
-            expires_on=change.expires_on,
-            expires_estimated=change.expires_estimated,
-            added_at=added_at,
-        ),
+    item = StockItem(
+        name=name,
+        place=place,
+        amount=change.amount,
+        count=count,
+        unit=unit,
+        arrived_amount=change.amount,
+        arrived_count=count,
+        arrived_unit=unit,
+        bought_on=change.bought_on or localdate(added_at),
+        expires_on=change.expires_on,
+        expires_estimated=change.expires_estimated,
+        added_at=added_at,
     )
+    draft.create(STOCK, item)
+    return item
 
 
 def _use(draft: Draft, change: UseStock) -> None:
@@ -366,8 +443,64 @@ def _update(draft: Draft, change: UpdateStock) -> None:
         values["bought_on"] = change.bought_on
     if wrong:
         raise _Wrong(wrong)
-    if any(getattr(item, name) != value for name, value in values.items()):
-        draft.change(STOCK, item, **values)
+    _set(draft, STOCK, item, values)
+
+
+def _shopping_values(
+    change: AddShopping | UpdateShopping, wrong: dict[str, str]
+) -> dict[str, object]:
+    """보낸 칸만."""
+    values: dict[str, object] = {}
+    if change.food is not None:
+        values["food"] = change.food
+    if change.amount == Amount.NONE:
+        wrong["amount"] = "살 양에는 「없음」을 쓸 수 없습니다."
+    elif change.amount is not None:
+        count, unit = _amount(change.amount, change.count, change.unit, MIN_COUNT, wrong)
+        values |= {"amount": change.amount, "count": count, "unit": unit}
+    if change.place is not None:
+        values["place"] = _place(change.place, wrong)
+    if change.keep_days is not None:
+        if not 1 <= change.keep_days <= MAX_KEEP_DAYS:
+            wrong["keep_days"] = f"1 이상 {MAX_KEEP_DAYS} 이하로 적어 주세요."
+        values["keep_days"] = change.keep_days
+    return values
+
+
+def _stored_as(values: dict[str, object], food: object) -> dict[str, object]:
+    """식재료가 아니면 재고에 넣을 칸을 비운다."""
+    return values if food else values | {"place": "", "keep_days": None}
+
+
+def _add_shopping(draft: Draft, change: AddShopping) -> None:
+    wrong: dict[str, str] = {}
+    name = _name(change.name, wrong)
+    values = _shopping_values(change, wrong)
+    if wrong:
+        raise _Wrong(wrong)
+    line = ShoppingItem.objects.filter(name=name).first()
+    if line is None:
+        values = _stored_as(values, values.get("food", True))
+        draft.create(SHOPPING, ShoppingItem(name=name, **values))
+    else:
+        _set(draft, SHOPPING, line, _stored_as(values, values.get("food", line.food)))
+
+
+def _update_shopping(draft: Draft, change: UpdateShopping) -> None:
+    line = _line(draft, change.item_id, change.version)
+    wrong: dict[str, str] = {}
+    values = _shopping_values(change, wrong)
+    if change.clear_keep_days:
+        values["keep_days"] = None
+    name = None if change.name is None else _name(change.name, wrong)
+    if wrong:
+        raise _Wrong(wrong)
+    if name is not None:
+        other = ShoppingItem.objects.filter(name=name).exclude(pk=line.pk).first()
+        if other is not None:
+            raise _Wrong({"name": "같은 이름이 이미 있습니다."}, [other], True, SHOPPING)
+        values["name"] = name
+    _set(draft, SHOPPING, line, _stored_as(values, values.get("food", line.food)))
 
 
 def _apply(draft: Draft, change: AnyChange) -> None:
@@ -380,6 +513,12 @@ def _apply(draft: Draft, change: AnyChange) -> None:
             _update(draft, change)
         case RemoveStock():
             draft.delete(STOCK, _item(draft, change.item_id, change.version))
+        case AddShopping():
+            _add_shopping(draft, change)
+        case UpdateShopping():
+            _update_shopping(draft, change)
+        case RemoveShopping():
+            draft.delete(SHOPPING, _line(draft, change.item_id, change.version))
         case _:
             apply_record(draft, change)
 
@@ -452,6 +591,71 @@ def undo(principal: Principal, batch_id: int) -> Saved:
             _require_manage(principal, "집 정보가 든 묶음은 집주인만 되돌립니다.")
         batches.revert(draft, batch)
         return draft.commit(undoes=batch)
+
+
+# ── 장보기 ───────────────────────────────────────────────────────────────────
+
+
+def list_shopping(principal: Principal) -> list[ShoppingItem]:
+    """적은 차례."""
+    require(principal, "pantry.read")
+    return list(ShoppingItem.objects.order_by("pk"))
+
+
+def check_shopping(principal: Principal, item_id: str, checked: bool) -> dict[str, object]:
+    """체크하거나 해제한다. 뒤집지 않고 받은 값을 남긴다. 묶음이 아니고 버전도 그대로다."""
+    require(principal, "pantry.write")
+    with batches.writing(principal) as draft:
+        try:
+            line = _line(draft, item_id, None)
+        except _Wrong:
+            raise NotFound("그 줄이 없습니다.") from None
+        line.checked = checked
+        line.save(update_fields=["checked"])
+        return shopping_row(line)
+
+
+@dataclass(frozen=True, slots=True)
+class Finished:
+    """「장보기 끝」의 답. 체크한 줄이 없으면 `batch` 가 None 이고 나머지는 비어 있다."""
+
+    batch: int | None
+    # 재고에 들어간 줄(`stock_row` 모양).
+    stocked: tuple[dict[str, object], ...]
+    # 식재료가 아니라 목록에서만 빠진 줄(`shopping_row` 모양).
+    dropped: tuple[dict[str, object], ...]
+
+
+def finish_shopping(principal: Principal) -> Finished:
+    """체크한 줄을 한 묶음으로 옮긴다. 식재료는 재고에 들이고, 모두 목록에서 뺀다."""
+    require(principal, "pantry.write")
+    with batches.writing(principal) as draft:
+        lines = ShoppingItem.objects.select_for_update().filter(checked=True).order_by("pk")
+        today = localdate(now())
+        stocked: list[StockItem] = []
+        dropped: list[dict[str, object]] = []
+        for line in lines:
+            if line.food:
+                days = line.keep_days
+                bought = AddStock(
+                    name=line.name,
+                    place=line.place,
+                    amount=line.amount,
+                    count=line.count,
+                    unit=line.unit,
+                    expires_on=None if days is None else today + timedelta(days=days),
+                    expires_estimated=days is not None,
+                    bought_on=today,
+                )
+                stocked.append(_add(draft, bought))
+            else:
+                dropped.append(shopping_row(line))
+            draft.delete(SHOPPING, line)
+        saved = draft.commit()
+    return Finished(saved.batch, tuple(stock_row(item) for item in stocked), tuple(dropped))
+
+
+# ── 재고 ─────────────────────────────────────────────────────────────────────
 
 
 def list_stock(principal: Principal) -> list[StockItem]:

@@ -24,7 +24,7 @@ from sandcorp_kit.core.models import TenantScoped
 from sandcorp_kit.core.principal import Principal
 
 from accounts.homes import lock_home
-from stock.models import Batch, Change, CookLog, HomeInfo, Recipe, StockItem
+from stock.models import Batch, Change, CookLog, HomeInfo, Recipe, ShoppingItem, StockItem
 
 type Values = dict[str, Any]
 
@@ -36,9 +36,14 @@ class Target:
     key: str
     model: type[TenantScoped]
     fields: tuple[str, ...]
+    # 묶음 밖에서 바뀌는 칸. 전·후에 남겨 지운 줄을 되살릴 때만 쓰고, 견주거나 고친 줄을
+    # 되돌릴 때는 보지 않는다.
+    loose: tuple[str, ...] = ()
+    # 집 안에서 하나뿐이어야 하는 칸. 되돌리기는 지금 그 값을 가진 남의 줄을 그대로 둔다.
+    once: str = ""
 
     def snapshot(self, row: TenantScoped) -> Values:
-        values = {name: _plain(getattr(row, name)) for name in self.fields}
+        values = {name: _plain(getattr(row, name)) for name in (*self.fields, *self.loose)}
         return {**values, "version": getattr(row, "version")}  # noqa: B009
 
     def loaded(self, values: Values) -> Values:
@@ -51,6 +56,13 @@ class Target:
         if left is None or right is None:
             return left is right
         return self.loaded(left) == self.loaded(right)
+
+    def held_outside(self, ids: Sequence[str]) -> frozenset[object]:
+        """`ids` 가 아닌 줄이 가진 `once` 값."""
+        if not self.once:
+            return frozenset()
+        others = self.model._default_manager.exclude(pk__in=ids)
+        return frozenset(others.values_list(self.once, flat=True))
 
     def rows(self, ids: Sequence[str]) -> dict[str, TenantScoped]:
         found = self.model._default_manager.filter(pk__in=ids)
@@ -88,7 +100,14 @@ class _HomeTarget(Target):
 
 
 HOME = _HomeTarget("home", HomeInfo, ("name", "people", "cannot_eat", "dislikes", "tools"))
-TARGETS = {target.key: target for target in (STOCK, COOK, RECIPE, HOME)}
+SHOPPING = Target(
+    "shopping",
+    ShoppingItem,
+    ("name", "food", "amount", "count", "unit", "place", "keep_days"),
+    loose=("checked",),
+    once="name",
+)
+TARGETS = {target.key: target for target in (STOCK, SHOPPING, COOK, RECIPE, HOME)}
 
 
 def _plain(value: object) -> object:
@@ -113,6 +132,8 @@ class Saved:
 
     batch: int | None
     changes: tuple[RowChange, ...]
+    # 되돌리면서 같은 이름의 줄이 이미 있어 되살리지 않은 이름.
+    kept: tuple[str, ...] = ()
 
 
 class Draft:
@@ -121,6 +142,7 @@ class Draft:
     def __init__(self, principal: Principal) -> None:
         self._principal = principal
         self._touched: dict[tuple[str, str], tuple[Values | None, Values | None]] = {}
+        self.kept: list[str] = []
 
     def stored(self, target: Target, row: TenantScoped) -> Values | None:
         """이 묶음을 시작하기 전의 값. 이 묶음이 만든 줄이면 None."""
@@ -147,7 +169,8 @@ class Draft:
     def restore(self, target: Target, row_id: str, values: Values) -> None:
         """지운 줄을 같은 번호로 되살린다. 버전은 뒤로 가지 않는다."""
         pk = target.model._meta.pk.to_python(row_id)
-        kept = {**target.loaded(values), "pk": pk, "version": values["version"] + 1}
+        loose = {name: values[name] for name in target.loose}
+        kept = {**target.loaded(values), **loose, "pk": pk, "version": values["version"] + 1}
         self.create(target, target.model(**kept))
 
     def _note(
@@ -167,7 +190,7 @@ class Draft:
             if not TARGETS[key].same(before, after)
         )
         if not changes:
-            return Saved(None, ())
+            return Saved(None, (), tuple(self.kept))
         user_id = self._principal.user_id
         batch = Batch.objects.create(
             created_at=now(),
@@ -185,7 +208,7 @@ class Draft:
                 before=change.before,
                 after=change.after,
             )
-        return Saved(batch.pk, changes)
+        return Saved(batch.pk, changes, tuple(self.kept))
 
 
 @contextmanager
@@ -291,12 +314,26 @@ def revert(draft: Draft, batch: Batch) -> None:
         raise UndoBlocked(
             f"뒤에 같은 줄을 고친 묶음이 있습니다. 먼저 되돌릴 묶음 번호: {listed}", numbers
         )
-    for change in Change.objects.filter(batch=batch).order_by("-pk"):
+    changes = list(Change.objects.filter(batch=batch).order_by("-pk"))
+    # 이 묶음이 바꾼 줄끼리는 이전 값으로 돌아가면 겹치지 않는다. 남의 줄만 본다.
+    held = {
+        key: target.held_outside([c.target_id for c in changes if c.target == key])
+        for key, target in TARGETS.items()
+    }
+    for change in changes:
         target = TARGETS[change.target]
         if change.before is None:
             draft.delete(target, target.rows([change.target_id])[change.target_id])
-        elif change.after is None:
-            draft.restore(target, change.target_id, change.before)
+            continue
+        value = change.before.get(target.once)
+        taken = value in held[change.target]
+        if change.after is None:
+            if taken:
+                draft.kept.append(str(value))
+            else:
+                draft.restore(target, change.target_id, change.before)
+        elif taken:
+            raise UndoBlocked(f"같은 이름의 줄이 이미 있어 되돌릴 수 없습니다: {value}", [])
         else:
             row = target.rows([change.target_id])[change.target_id]
             draft.change(target, row, **target.loaded(change.before))

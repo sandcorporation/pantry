@@ -151,6 +151,7 @@ def _change(change: StockAdd | StockUse | StockUpdate | StockRemove) -> services
 def _saved(saved: Saved) -> dict[str, object]:
     return {
         "batch": saved.batch,
+        "kept": list(saved.kept),
         "changes": [
             {
                 "target": change.target,
