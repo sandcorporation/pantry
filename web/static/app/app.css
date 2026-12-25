@@ -172,6 +172,7 @@ textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
 .pt-fresh { display: grid; gap: var(--space-3); border-top: 0; }
 .sc-list > li.pt-member { align-items: center; flex-wrap: nowrap; }
 .pt-member > div { min-width: 0; overflow-wrap: anywhere; }
+.pt-member > .sc-btn { flex-shrink: 0; }
 .pt-wrap, .pt-clash dt, .pt-clash dd { overflow-wrap: anywhere; }
 .pt-account { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; color: var(--color-ink); }
 .pt-account > span { min-width: 0; }
