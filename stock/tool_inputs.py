@@ -14,6 +14,7 @@ from pydantic import (
     Discriminator,
     Field,
     ModelWrapValidatorHandler,
+    PlainValidator,
     PrivateAttr,
     Tag,
     ValidationError,
@@ -23,6 +24,7 @@ from pydantic_core import ErrorDetails
 from sandcorp_kit.core.errors import InvalidArgs
 
 from stock import services
+from stock import steps as recipe_steps
 
 Place = Literal["냉장", "냉동", "실온", "안 정함"]
 ID = "get_pantry 가 준 줄의 id"
@@ -136,6 +138,56 @@ class Expires(Strict):
 class Ingredient(Strict):
     name: str
     amount: str = Field(default="", description="「300g」「1/4포기」 같은 글")
+
+
+class StepInput(Strict):
+    """순서 한 줄. 한 줄에 불이나 온도가 두 번 바뀌면 줄을 나눈다. 비우는 칸은 보내지 않는다."""
+
+    text: str = Field(description=f"할 일. {recipe_steps.MAX_TEXT}자까지")
+    method: str = Field(
+        description="조리법", json_schema_extra={"enum": list(recipe_steps.METHODS)}
+    )
+    ingredients: list[Ingredient] = Field(
+        default_factory=list,
+        description=(
+            "이 순서에 넣는 것. name 은 레시피 재료의 이름 그대로. 재료는 모두 어느 순서엔가 넣는다"
+        ),
+    )
+    heat: str | None = Field(
+        default=None,
+        description="불 세기",
+        json_schema_extra={
+            "anyOf": [{"type": "string", "enum": list(recipe_steps.HEATS)}, {"type": "null"}]
+        },
+    )
+    celsius: int | None = Field(
+        default=None,
+        description="℃",
+        json_schema_extra=dict(zip(("minimum", "maximum"), recipe_steps.CELSIUS, strict=True)),
+    )
+    watts: int | None = Field(
+        default=None,
+        description="W",
+        json_schema_extra=dict(zip(("minimum", "maximum"), recipe_steps.WATTS, strict=True)),
+    )
+    seconds: int | None = Field(
+        default=None, description="시간(초). 짧아도 초로 적는다: 30초=30, 3분=180"
+    )
+    seconds_to: int | None = Field(
+        default=None, description="시간이 범위일 때의 끝(초). 3–4분은 seconds 180, seconds_to 240"
+    )
+    until: str | None = Field(
+        default=None,
+        description=(
+            "끝낼 상태. 눈이나 소리로 알 수 있게 적는다. 덜 익으면 위험한 것(닭·돼지·달걀 등)은 "
+            "익은 것을 알 수 있는 상태를 적는다"
+        ),
+    )
+
+
+# 스키마는 `StepInput` 이지만 여기서 거르지 않는다 — 글 순서·틀린 값·빠진 칸을 서비스가 재료
+# 대조와 함께 한 번에 말한다.
+StepSent = Annotated[object, PlainValidator(lambda value: value, json_schema_input_type=StepInput)]
 
 
 class StockAdd(Strict):
@@ -288,7 +340,7 @@ class RecipeAdd(Strict):
     name: str
     servings: int = Field(description="인분")
     ingredients: list[Ingredient] = Field(default_factory=list)
-    steps: list[str] = Field(default_factory=list, description="순서대로 한 줄씩")
+    steps: list[StepSent] = Field(default_factory=list, description="순서대로 한 줄씩")
 
 
 class RecipeUpdate(Strict):
@@ -301,7 +353,7 @@ class RecipeUpdate(Strict):
     name: str | None = None
     servings: int | None = None
     ingredients: list[Ingredient] | None = None
-    steps: list[str] | None = None
+    steps: list[StepSent] | None = None
 
 
 class RecipeRemove(Strict):
@@ -506,7 +558,11 @@ def to_change(change: ChangeInput) -> services.AnyChange:
             return services.RemoveCook(change.id, change.version)
         case RecipeAdd():
             return services.AddRecipe(
-                change.name, change.servings, _ingredients(change.ingredients), change.steps
+                change.name,
+                change.servings,
+                _ingredients(change.ingredients),
+                change.steps,
+                by_ai=True,
             )
         case RecipeUpdate():
             lines = change.ingredients
@@ -517,6 +573,7 @@ def to_change(change: ChangeInput) -> services.AnyChange:
                 change.servings,
                 None if lines is None else _ingredients(lines),
                 change.steps,
+                by_ai=True,
             )
         case RecipeRemove():
             return services.RemoveRecipe(change.id, change.version)

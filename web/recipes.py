@@ -16,7 +16,7 @@ from sandcorp_kit.core.context import current_tenant, current_tenant_or_none
 from sandcorp_kit.core.errors import Conflict, NotFound
 from sandcorp_kit.perm.check import current_principal
 
-from stock import records, services
+from stock import records, services, steps
 from stock.models import Recipe
 from web.forms import RecipeForm
 from web.notices import SAVE_FAILED, tell
@@ -42,7 +42,12 @@ def _page(
     drawer: Mapping[str, object] | None = None,
     status: int = 200,
 ) -> HttpResponse:
-    context = {"recipe": recipe, "drawer": drawer, "request_key": uuid4().hex}
+    context = {
+        "recipe": recipe,
+        "steps": [steps.shown(step) for step in recipe.steps],
+        "drawer": drawer,
+        "request_key": uuid4().hex,
+    }
     return _render(request, "web/recipe.html", context, status)
 
 

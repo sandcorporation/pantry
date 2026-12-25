@@ -2,8 +2,9 @@
 
 도구는 서비스 함수를 부르기만 한다 — 권한과 집 경계는 거기서 지킨다."""
 
+import inspect
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from datetime import timedelta
 
@@ -14,6 +15,7 @@ from sandcorp_kit.mcp.registry import ToolContext, tool
 
 from accounts.names import GONE
 from stock import history, records, services
+from stock import steps as recipe_steps
 from stock.batches import COOK, HOME, RECIPE, Saved, UndoBlocked
 from stock.tool_inputs import (
     ApplyChangesArgs,
@@ -132,7 +134,14 @@ def list_changes(context: ToolContext, args: ListChangesArgs) -> dict[str, objec
     }
 
 
+def _with_recipe_rules[F: Callable[..., object]](handler: F) -> F:
+    """도구 설명(docstring) 끝에 조리법마다의 필수 칸을 붙인다."""
+    handler.__doc__ = f"{inspect.getdoc(handler)}\n\n{recipe_steps.required_fields()}"
+    return handler
+
+
 @tool(name="apply_changes", scope="pantry.write", args=ApplyChangesArgs)
+@_with_recipe_rules
 def apply_changes(context: ToolContext, args: ApplyChangesArgs) -> dict[str, object]:
     """재고·장보기·해 먹은 기록·레시피의 더하기·쓰기·고치기·빼기 목록을 한 묶음으로 저장한다.
 

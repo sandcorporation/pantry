@@ -114,8 +114,12 @@ textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
 .sc-list > li.pt-ingredient { padding: var(--space-2) 0; }
 .pt-ingredient span:first-child { font-size: var(--text-base); color: var(--color-ink); }
 .pt-steps { margin: 0; padding: 0; list-style: none; counter-reset: s; }
-.pt-steps li { counter-increment: s; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line); font-size: var(--text-base); }
-.pt-steps li::before { content: counter(s); font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.9; color: var(--color-muted); }
+.pt-steps > li { counter-increment: s; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line); font-size: var(--text-base); }
+.pt-steps > li::before { content: counter(s); font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.9; color: var(--color-muted); }
+.pt-cook { display: grid; gap: var(--space-1); min-width: 0; }
+.pt-cook-head { font-weight: 700; color: var(--color-ink); }
+.pt-cook-in { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-ink); }
+.pt-cook-text { white-space: pre-line; }
 .pt-ingrs { display: grid; gap: var(--space-2); }
 .pt-ingr { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 44px; gap: var(--space-2); }
 .pt-ingr .sc-input { min-width: 0; }

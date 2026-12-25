@@ -330,3 +330,49 @@ def test_the_pages_need_a_home() -> None:
     for url in ("/recipes/", "/recipes/1/", "/log/", LOG):
         assert web.get(url)["Location"] == "/"
     assert Client().get(LOG).status_code == 302
+
+
+BOXED = {
+    "method": "조리기",
+    "text": "간장을 넣고 조린다",
+    "ingredients": [{"name": "간장", "amount": "2큰술"}, {"name": "물", "amount": ""}],
+    "heat": "중약불",
+    "seconds": 180,
+    "seconds_to": 240,
+    "until": "국물이 자작해질 때까지",
+}
+
+
+def test_a_recipe_of_texts_and_fields_is_read() -> None:
+    web, user = signed_in()
+    saved = save(user, records.AddRecipe("조림", 2, steps=["두부를 썬다.", BOXED, "담는다."]))
+
+    html = page(web.get(f"/recipes/{saved.changes[0].id}/"))
+
+    listed = html.split('<ol class="pt-steps">')[1].split("</ol>")[0]
+    order = [
+        "<li><span>두부를 썬다.</span></li>",
+        "조리기 · 중약불 · 3–4분",
+        "<li>간장 2큰술</li>",
+        "<li>물</li>",
+        "간장을 넣고 조린다",
+        "끝낼 상태</span> 국물이 자작해질 때까지",
+        "<li><span>담는다.</span></li>",
+    ]
+    places = [listed.index(part) for part in order]
+    assert places == sorted(places)
+
+
+def test_a_change_of_boxed_steps_is_shown_and_undone() -> None:
+    web, user = signed_in()
+    saved = save(user, records.AddRecipe("조림", 2, steps=[BOXED]))
+    number = int(saved.changes[0].id)
+    edited = save(user, records.UpdateRecipe(str(number), 1, steps=[{**BOXED, "heat": "약불"}]))
+
+    html = page(web.get(LOG))
+    assert "순서 고침" in batch_html(html, edited.batch)
+    web.post(f"/undo/{edited.batch}/", {"next": LOG})
+
+    held = recipe(user, number)
+    assert held is not None and held.steps == [BOXED]
+    assert "되돌림: 조림 레시피 고침" in page(web.get(LOG))

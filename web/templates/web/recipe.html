@@ -26,7 +26,13 @@
     </section>
     <section>
       <div class="sc-section-head"><h2 class="pt-h2">순서</h2></div>
-      <ol class="pt-steps">{% for step in recipe.steps %}<li><span>{{ step }}</span></li>{% endfor %}</ol>
+      <ol class="pt-steps">{% for step in steps %}{% if step.plain %}<li><span>{{ step.text }}</span></li>{% else %}
+        <li><div class="pt-cook">
+          {% if step.heading %}<p class="pt-cook-head">{{ step.heading }}</p>{% endif %}
+          {% if step.ingredients %}<ul class="pt-cook-in">{% for line in step.ingredients %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+          <p class="pt-cook-text">{{ step.text }}</p>
+          {% if step.until %}<p><span class="pt-muted">끝낼 상태</span> {{ step.until }}</p>{% endif %}
+        </div></li>{% endif %}{% endfor %}</ol>
     </section>
   </div>
 {% endif %}
