@@ -70,9 +70,27 @@ def test_nothing_of_a_withdrawn_person_is_left(idp: Idp) -> None:
     assert Session.objects.count() == sessions - 1
     page = web.get("/").content.decode()
     assert "두부" not in page and "로그인" in page
-    # 남은 토큰은 새 사용자가 되지만 집 자료는 나오지 않는다.
-    assert rpc("tools/list", token=token).json()["result"]["tools"] == []
-    assert call(token, "get_pantry").status_code == 403
+    # 남은 토큰은 거절하고, 사용자도 식별자도 다시 만들지 않는다.
+    users = User.objects.count()
+    assert rpc("tools/list", token=token).status_code == 401
+    assert call(token, "get_pantry").status_code == 401
+    assert User.objects.count() == users
+    assert not FederatedSubject.objects.filter(sub="leaver").exists()
+
+
+@pytest.mark.django_db
+def test_a_withdrawn_person_cannot_log_in_again_and_is_told(idp: Idp) -> None:
+    open_home(idp, "leaver", "우리 집", EMAIL)
+    assert notify("user.deleted", sub="leaver") == 204
+    client = Client()
+
+    query = idp.callback_query(client, "leaver", EMAIL)
+    back = client.get("/kit/auth/social/sandcorp/callback/", query)
+
+    assert (back.status_code, back["Location"]) == (303, "/?login=failed")
+    assert "로그인하지 못했습니다" in client.get(back["Location"]).content.decode()
+    assert "_auth_user_id" not in client.session
+    assert not User.objects.exists() and not ExternalIdentity.objects.exists()
 
 
 @pytest.mark.django_db

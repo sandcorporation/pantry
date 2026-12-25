@@ -48,6 +48,12 @@ def one_at_a_time() -> None:
         cursor.execute("SELECT pg_advisory_xact_lock(hashtext('pantry.accounts'))")
 
 
+def hold_off() -> None:
+    """도는 탈퇴·합치기가 끝나기를 기다리고 트랜잭션 끝까지 새로 못 돌게 한다. 이것끼리는 겹친다."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock_shared(hashtext('pantry.accounts'))")
+
+
 # ── 잠금 ─────────────────────────────────────────────────────────────────────
 
 

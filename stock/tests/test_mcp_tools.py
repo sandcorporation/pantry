@@ -184,6 +184,17 @@ def test_family_with_the_manage_scope_neither_changes_nor_undoes_the_home(
     assert (home["cannot_eat"], home["people"], home["version"]) == (["땅콩"], 2, 2)
 
 
+def test_a_home_changed_first_is_told_without_blaming_someone_else(token: str) -> None:
+    result(call(token, "update_home", {"version": 1, "people": 3}))
+
+    refused = _refused(token, "update_home", {"version": 1, "people": 4})
+
+    assert refused["fields"] == {"version": ["먼저 바뀐 내용이 있습니다."]}
+    assert "먼저 바뀐 내용이 있습니다. 지금 version: 2" in refused["message"]
+    assert "다른 사람" not in json.dumps(refused, ensure_ascii=False)
+    assert _pantry(token)["home"]["people"] == 3
+
+
 # ── 한 번에 읽기 ─────────────────────────────────────────────────────────────
 
 
@@ -477,10 +488,14 @@ def test_a_token_outside_the_home_gets_no_data_from_any_tool(
     if left == "withdrawn":
         assert notify("user.deleted", sub=sub) == 204
 
-    assert rpc("tools/list", token=theirs).json()["result"]["tools"] == []
+    listed = rpc("tools/list", token=theirs)
+    if left == "withdrawn":  # 사라진 계정의 토큰은 누구도 아니다
+        assert listed.status_code == 401
+    else:
+        assert listed.json()["result"]["tools"] == []
     for name, arguments in VALID.items():
         response = call(theirs, name, arguments)
-        assert response.status_code == 403, name
+        assert response.status_code == (401 if left == "withdrawn" else 403), name
         assert "비밀" not in response.content.decode()
     with with_tenant(Membership.objects.get(user=owner).tenant):
         assert [item.name for item in StockItem.objects.all()] == ["비밀두부"]

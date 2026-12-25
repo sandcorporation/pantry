@@ -20,6 +20,7 @@ from config.tests.support import (
     notify,
     open_home,
     result,
+    rpc,
     web_principal,
 )
 from stock.models import Batch, StockItem
@@ -78,7 +79,7 @@ def test_a_survivor_without_a_home_takes_over_home_role_and_records(
     assert not ExternalIdentity.objects.filter(provider_sub="old").exists()
     assert not FederatedSubject.objects.filter(sub="old").exists()
     assert "두부" not in old_web.get("/").content.decode()
-    assert call(old_token, "get_pantry").status_code == 403
+    assert call(old_token, "get_pantry").status_code == 401
 
 
 @pytest.mark.django_db
@@ -151,6 +152,28 @@ def test_a_home_used_alone_is_kept_and_written_down(idp: Idp) -> None:
     assert AuditEvent.objects.filter(tenant_id=tenant.pk, action="home.abandoned").count() == 1
     with pytest.raises(InviteUnusable):
         invites.accept(web_principal(idp.login(Client(), "third")), pending)
+
+
+@pytest.mark.django_db
+def test_the_merged_away_account_is_refused_and_the_survivor_sees_the_home(idp: Idp) -> None:
+    open_home(idp, "old", "옛 집")
+    token = idp.token("old")
+    result(call(token, "apply_changes", add_args("두부")))
+    assert _merge() == 204
+    users = User.objects.count()
+
+    assert rpc("tools/list", token=token).status_code == 401
+    assert call(token, "get_pantry").status_code == 401
+    client = Client()
+    query = idp.callback_query(client, "old")
+    back = client.get("/kit/auth/social/sandcorp/callback/", query)
+
+    assert (back.status_code, back["Location"]) == (303, "/?login=failed")
+    assert User.objects.count() == users and _user("old") is None
+    assert not ExternalIdentity.objects.filter(provider_sub="old").exists()
+    assert not FederatedSubject.objects.filter(sub="old").exists()
+    assert _stock(idp.token("new")) == ["두부"]
+    assert idp.login(Client(), "new") == _user("new")
 
 
 @pytest.mark.django_db

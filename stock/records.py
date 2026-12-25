@@ -54,7 +54,9 @@ def find_row[M: TenantScoped](
 def _same_version(draft: Draft, target: Target, row: TenantScoped, version: int | None) -> None:
     stored = draft.stored(target, row)
     if version is not None and stored is not None and version != stored["version"]:
-        raise Wrong({"version": "다른 사람이 먼저 고쳤습니다."}, [row], True, target)
+        # 집 정보는 집주인만 고친다 — 먼저 고친 것이 다른 창의 자기일 수 있다.
+        reason = "먼저 바뀐 내용이 있습니다." if target is HOME else "다른 사람이 먼저 고쳤습니다."
+        raise Wrong({"version": reason}, [row], True, target)
 
 
 # ── 변경의 꼴 ────────────────────────────────────────────────────────────────

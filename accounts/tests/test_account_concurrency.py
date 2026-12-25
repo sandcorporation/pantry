@@ -10,8 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
+from django.contrib.auth.models import User
 from django.db import connection, connections
 from django.test import Client
+from sandcorp_kit.auth.models import FederatedSubject
 from sandcorp_kit.core.errors import NotFound, NotPermitted
 from sandcorp_kit.core.models import Membership, Tenant
 from sandcorp_kit.perm.invites import InviteUnusable
@@ -28,6 +30,7 @@ from config.tests.support import (
     notify,
     open_home,
     result,
+    rpc,
     web_principal,
 )
 from stock.batches import Draft
@@ -331,3 +334,19 @@ def test_a_survivor_withdrawing_while_the_merge_runs_takes_the_home_along(
 
     assert statuses == (204, 204)
     assert not Tenant.objects.exists() and _members() == {}
+
+
+def test_a_token_first_used_while_the_person_goes_makes_no_one(
+    idp: Idp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = idp.token("leaver")
+
+    status, answer = _overlap(
+        monkeypatch,
+        (departure, "remember"),  # 사라진 표시를 남기고 아직 커밋하지 않은 자리
+        _withdraw("leaver"),
+        lambda: rpc("tools/list", token=token),
+    )
+
+    assert (status, answer.status_code) == (204, 401)
+    assert not User.objects.exists() and not FederatedSubject.objects.exists()
