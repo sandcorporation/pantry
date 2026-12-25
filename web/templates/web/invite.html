@@ -12,7 +12,7 @@
   {% elif preview %}
     <div>
       <h1>「{{ preview.home_name }}」에 초대받았습니다</h1>
-      <p>재고·장보기·레시피·기록을 함께 보고 고칩니다.</p>
+      <p>재고·장보기·레시피·기록과 못 먹는 것·싫어하는 것을 함께 보고 고칩니다.</p>
     </div>
     {% if request.user.is_authenticated %}
       <form class="pt-solo pt-solo--foot" method="post" action="{% url 'invite-accept' %}">

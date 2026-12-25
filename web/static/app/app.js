@@ -51,7 +51,7 @@
     });
   });
 
-  // 줄(재료, 사람) 더하기·빼기 — 스크립트가 없으면 같은 단추가 폼을 보낸다.
+  // 줄(재료) 더하기·빼기 — 스크립트가 없으면 같은 단추가 폼을 보낸다.
   var rows = $("[data-rows]");
   if (rows) {
     $("[data-add-row]").addEventListener("click", function (event) {

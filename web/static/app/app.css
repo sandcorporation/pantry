@@ -83,12 +83,8 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .pt-dl dt { color: var(--color-muted); }
 .pt-dl dd { margin: 0; color: var(--color-ink); }
 .pt-clash dd + dd { grid-column: 2; margin-top: calc(-1 * var(--space-2)); font-weight: 600; }
-.pt-diners dd + dd { grid-column: 2; margin-top: calc(-1 * var(--space-2)); }
 .pt-group-title { margin-top: var(--space-4); }
 .pt-group { display: grid; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-line); }
-.pt-diners-edit { display: grid; gap: var(--space-3); }
-.pt-diners-edit:empty { display: none; }
-.pt-diner { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius); }
 
 /* 장보기: 줄 전체가 눌리는 체크, 빠른 더하기, 「장보기 끝」 결과 */
 .pt-checkform { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
@@ -175,7 +171,8 @@ textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
 .pt-copy .sc-btn[hidden] { display: none; }
 .pt-fresh { display: grid; gap: var(--space-3); border-top: 0; }
 .sc-list > li.pt-member { align-items: center; flex-wrap: nowrap; }
-.pt-member > div { min-width: 0; }
+.pt-member > div { min-width: 0; overflow-wrap: anywhere; }
+.pt-wrap, .pt-clash dt, .pt-clash dd { overflow-wrap: anywhere; }
 .pt-account { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; color: var(--color-ink); }
 .pt-account > span { min-width: 0; }
 .pt-leave { padding-top: var(--space-4); border-top: 1px solid var(--color-line); }

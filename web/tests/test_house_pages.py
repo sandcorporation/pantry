@@ -66,14 +66,13 @@ def edit_fields(**values: str) -> dict[str, str]:
     return form | values
 
 
-def test_the_owner_sees_every_control_and_the_family_sees_only_leaving() -> None:
+def test_the_owner_alone_sees_the_member_controls_and_the_family_sees_leaving() -> None:
     boss, _, kin, _, membership = household()
 
     owners = page(boss.get("/house/"))
     familys = page(kin.get("/house/"))
 
     owner_only = [
-        'href="/house/edit/"',
         'action="/house/invites/"',
         f'href="/house/members/{membership.pk}/remove/"',
         'href="/house/delete/"',
@@ -86,7 +85,7 @@ def test_the_owner_sees_every_control_and_the_family_sees_only_leaving() -> None
     for shared in (owners, familys):
         assert f'value="{settings.MCP_RESOURCE}"' in shared
         assert "AI 앱의 커넥터 설정에 이 주소를 붙여 넣으세요." in shared
-        assert "재고·장보기·레시피를 읽고 고칩니다." in shared
+        assert "재고·장보기·레시피와 못 먹는 것·싫어하는 것을 읽고 고칩니다." in shared
         assert 'action="/logout/"' in shared
     # 메일과 로그아웃은 재고에서 집으로 옮겼고, 빈 재고의 「AI 연결」은 여기로 온다.
     stock = page(boss.get("/"))
@@ -96,8 +95,6 @@ def test_the_owner_sees_every_control_and_the_family_sees_only_leaving() -> None
 @pytest.mark.parametrize(
     ("method", "url"),
     [
-        ("get", "/house/edit/"),
-        ("post", "/house/edit/"),
         ("post", "/house/invites/"),
         ("post", "/house/invites/{invite}/cancel/"),
         ("get", "/house/members/{owner}/remove/"),
@@ -112,14 +109,13 @@ def test_the_family_is_refused_by_address(method: str, url: str) -> None:
         invite = invites.create(principal).invite.pk
     held = homes.active_membership(owner.pk)
     assert held is not None
-    data = edit_fields(name="바뀐 집") if "edit" in url else {"name": "우리 집"}
+    data = {"name": "우리 집"}
 
     response = getattr(kin, method)(
         url.format(invite=invite, owner=held.pk), data if method == "post" else {}
     )
 
     assert response.status_code == 403
-    assert info(owner).name == "우리 집"
     assert [row.id for row in pending(owner)] == [invite]
     assert in_home(owner) and in_home(family)
 
@@ -227,6 +223,7 @@ def test_the_family_leaves_after_confirming() -> None:
 
     asked = page(kin.get("/house/leave/"))
     assert "집에서 나갈까요?" in asked and "「우리 집」에 그대로 있습니다" in asked
+    assert "사람별로 적은 것도 집에 남으니, 지우려면 먼저 빼세요." in asked
     assert in_home(family)
 
     left = page(kin.post("/house/leave/", follow=True))
@@ -251,8 +248,10 @@ def test_deleting_the_home_needs_its_name() -> None:
     assert not Tenant.objects.filter(name="우리 집").exists()
 
 
-def test_the_owner_edits_the_home_and_can_undo_it() -> None:
-    boss, owner, _, _, _ = household()
+@pytest.mark.parametrize("who", ["owner", "family"])
+def test_either_member_edits_the_home_and_can_undo_it(who: str) -> None:
+    owners_web, owner, kin, _, _ = household()
+    boss = owners_web if who == "owner" else kin
 
     form = page(boss.get("/house/edit/"))
     assert "피해야 할 식재료 이름만 적어 주세요" in form
@@ -299,7 +298,7 @@ def test_a_form_error_keeps_the_input() -> None:
 
 
 def changed_first() -> tuple[Client, User, Any]:
-    """집주인이 서랍을 연 뒤 같은 집주인의 다른 길에서 인원이 바뀌었다."""
+    """집주인이 서랍을 연 뒤 다른 길에서 인원이 바뀌었다."""
     boss, owner, _, _, _ = household()
     with at_home(owner) as principal:
         services.apply_changes(principal, [services.UpdateHome(version=1, people=4)])
@@ -313,11 +312,10 @@ def test_home_info_changed_first_shows_both_values_and_keeps_mine() -> None:
     asked = page(refused)
 
     assert refused.status_code == 409
-    assert "먼저 바뀐 내용이 있습니다" in asked
-    assert "<dt>인원</dt><dd>지금: 4명</dd><dd>내 값: 5명</dd>" in asked
-    assert "<dt>모두 · 못 먹는 것</dt><dd>지금: 없음</dd><dd>내 값: 새우</dd>" in asked
-    assert 'value="theirs">지금 값 그대로 두기</button>' in asked
-    assert "다른 사람" not in asked and "가족:" not in asked and "가족 값" not in asked
+    assert "다른 사람이 먼저 고쳤습니다" in asked
+    assert "<dt>인원</dt><dd>가족: 4명</dd><dd>내 값: 5명</dd>" in asked
+    assert "<dt>모두 · 못 먹는 것</dt><dd>가족: 없음</dd><dd>내 값: 새우</dd>" in asked
+    assert 'value="theirs">가족 값 그대로 두기</button>' in asked
     assert "<dt>집 이름</dt>" not in asked
     assert info(owner).people == 4
 
@@ -339,7 +337,7 @@ def test_home_info_changed_first_may_be_left_as_it_is() -> None:
 
     left = page(boss.post("/house/edit/", edit_fields(people="5", keep="theirs"), follow=True))
 
-    assert "지금 값을 그대로 뒀습니다." in left
+    assert "가족이 고친 값을 그대로 뒀습니다." in left
     assert (info(owner).people, info(owner).cannot_eat) == (4, [])
 
 

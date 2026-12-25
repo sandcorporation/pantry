@@ -37,6 +37,10 @@ def active_membership(user_pk: int | str) -> Membership | None:
     )
 
 
+def is_owner(membership: Membership) -> bool:
+    return OWNER in role_keys(membership)
+
+
 def lock_home(tenant_id: str) -> None:
     """트랜잭션 끝까지 그 집의 다른 쓰기를 세운다. 집 자료를 바꾸는 쪽은 이것을 맨 먼저 잡는다.
 

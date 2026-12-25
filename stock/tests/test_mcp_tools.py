@@ -3,10 +3,12 @@
 감사 기록과 로그에 값이 남지 않는지는 `accounts/tests/test_audit.py` 가 등록부를 돌며 본다."""
 
 import json
+import re
 from datetime import timedelta
 from typing import Any
 
 import pytest
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -42,7 +44,7 @@ TOOLS = {
     "apply_changes": ("pantry.write", False),
     "finish_shopping": ("pantry.write", False),
     "undo_change": ("pantry.write", False),
-    "update_home": ("pantry.manage", False),
+    "update_home": ("pantry.write", False),
 }
 # 도구마다 스키마를 지나는 인자.
 VALID: dict[str, dict[str, object]] = {
@@ -118,8 +120,10 @@ def test_the_seven_tools_their_scopes_and_whether_they_only_read() -> None:
     ("who", "scope", "shown"),
     [
         ("owner", "pantry.read pantry.write pantry.manage", set(TOOLS)),
-        ("family", "pantry.read pantry.write pantry.manage", set(TOOLS) - {"update_home"}),
+        ("family", "pantry.read pantry.write pantry.manage", set(TOOLS)),
+        ("family", "pantry.read pantry.write", set(TOOLS)),
         ("owner", "pantry.read", {"get_pantry", "get_recipe", "list_changes"}),
+        ("family", "pantry.read pantry.manage", {"get_pantry", "get_recipe", "list_changes"}),
     ],
 )
 def test_each_token_sees_and_calls_the_tools_of_its_scopes(
@@ -169,29 +173,46 @@ def test_the_server_tells_the_five_rules(token: str) -> None:
         assert rule in said
 
 
-def test_family_with_the_manage_scope_neither_changes_nor_undoes_the_home(
-    idp: Idp, family: User, token: str
-) -> None:
-    changed = result(call(token, "update_home", {"version": 1, "cannot_eat": ["땅콩"]}))
-    theirs = idp.token("family")
+@pytest.mark.parametrize(
+    "scope", ["pantry.read pantry.write", "pantry.read pantry.write pantry.manage"]
+)
+def test_family_changes_and_undoes_the_home(idp: Idp, family: User, token: str, scope: str) -> None:
+    theirs = idp.token("family", scope)
 
-    refused = call(theirs, "update_home", {"version": 2, "people": 9})
-    undone = _refused(theirs, "undo_change", {"batch": changed["batch"]})
+    changed = result(call(theirs, "update_home", {"version": 1, "cannot_eat": ["땅콩"]}))
+    seen = _pantry(token)["home"]
+    result(call(theirs, "undo_change", {"batch": changed["batch"]}))
+
+    assert (seen["cannot_eat"], seen["version"]) == (["땅콩"], 2)
+    home = _pantry(token)["home"]
+    assert (home["cannot_eat"], home["version"]) == ([], 3)
+
+
+def test_a_token_without_the_write_scope_leaves_the_home(idp: Idp, token: str) -> None:
+    reader = idp.token("owner", "pantry.read pantry.manage")
+
+    refused = call(reader, "update_home", {"version": 1, "people": 9})
 
     assert refused.status_code == 403
-    assert undone["error"] == "insufficient_scope"
-    home = _pantry(theirs)["home"]
-    assert (home["cannot_eat"], home["people"], home["version"]) == (["땅콩"], 2, 2)
+    assert _pantry(token)["home"]["people"] == 2
 
 
-def test_a_home_changed_first_is_told_without_blaming_someone_else(token: str) -> None:
+def test_the_readme_table_names_the_tools_of_each_scope() -> None:
+    readme = (settings.BASE_DIR / "README.md").read_text()
+    table = dict(re.findall(r"^\| `(pantry\.\w+)` \| (.+?) \|$", readme, re.MULTILINE))
+
+    for scope in ("pantry.read", "pantry.write", "pantry.manage"):
+        named = set(re.findall(r"`(\w+)`", table[scope]))
+        assert named == {name for name, (held, _) in TOOLS.items() if held == scope}, scope
+
+
+def test_a_home_changed_first_is_refused_with_the_latest_version(token: str) -> None:
     result(call(token, "update_home", {"version": 1, "people": 3}))
 
     refused = _refused(token, "update_home", {"version": 1, "people": 4})
 
-    assert refused["fields"] == {"version": ["먼저 바뀐 내용이 있습니다."]}
-    assert "먼저 바뀐 내용이 있습니다. 지금 version: 2" in refused["message"]
-    assert "다른 사람" not in json.dumps(refused, ensure_ascii=False)
+    assert refused["fields"] == {"version": ["다른 사람이 먼저 고쳤습니다."]}
+    assert "다른 사람이 먼저 고쳤습니다. 지금 version: 2" in refused["message"]
     assert _pantry(token)["home"]["people"] == 3
 
 
@@ -278,7 +299,7 @@ def test_list_changes_says_who_without_names_and_whether_it_can_be_undone(
     assert (earlier["undoable"], earlier["first"]) == (False, [second["batch"]])
     assert earlier["reason"] and earlier["changes"][0]["after"]["name"] == "두부"
     assert [entry["who"] for entry in theirs] == ["가족", "나"]
-    assert not theirs[0]["undoable"] and "집주인" in theirs[0]["reason"]
+    assert (theirs[0]["undoable"], theirs[0]["reason"]) == (True, "")
 
     assert notify("user.deleted", sub="family") == 204
     assert result(call(token, "list_changes"))["batches"][1]["who"] == "탈퇴한 구성원"

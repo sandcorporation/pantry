@@ -2,11 +2,12 @@
 
 권한과 집 경계는 부르는 서비스 함수가 지킨다. 화면은 못 하는 것을 보이지 않게만 한다."""
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
 from datetime import date
 from functools import wraps
-from typing import Any, Concatenate
+from typing import Concatenate
+from uuid import uuid4
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -31,6 +32,13 @@ from web.words import with_eul
 
 MAKE_BUTTON = "make-invite"
 EDIT_BUTTON = "edit-home"
+ADD_DINER_BUTTON = "add-diner"
+THEIRS_KEPT = "가족이 고친 값을 그대로 뒀습니다."
+UNCHANGED = "바뀐 것이 없습니다."
+# 사람 칸이 집 정보 폼에 있던 때 연 화면이 그 칸을 함께 보냈을 때.
+DINERS_NOT_SAVED = (
+    "사람별 내용은 저장되지 않았습니다. 「사람 더하기」와 사람마다의 「고치기」로 저장해 주세요."
+)
 LISTS = ("cannot_eat", "dislikes", "tools")
 LIST_LABELS = ("모두 · 못 먹는 것", "모두 · 싫어하는 것", "조리 도구")
 DINER_KEYS = ("nickname", "cannot_eat", "dislikes")
@@ -119,35 +127,6 @@ def show(request: HttpRequest) -> HttpResponse:
 # ── 집 정보 ──────────────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True)
-class DinerRow:
-    """고치기 서랍의 사람 한 명. 목록 칸은 쉼표로 나눈 글이다."""
-
-    nickname: str = ""
-    cannot_eat: str = ""
-    dislikes: str = ""
-    errors: Mapping[str, str] = field(default_factory=dict)
-    # 초점을 줄 칸.
-    focus: str = ""
-
-    @property
-    def blank(self) -> bool:
-        return not (self.nickname.strip() or self.cannot_eat.strip() or self.dislikes.strip())
-
-
-def _stored_rows(request: HttpRequest) -> list[DinerRow]:
-    info = records.home_info(current_principal(request))
-    return [
-        DinerRow(d["nickname"], ", ".join(d["cannot_eat"]), ", ".join(d["dislikes"]))
-        for d in info.diners
-    ]
-
-
-def _posted_rows(request: HttpRequest) -> list[DinerRow]:
-    columns = [request.POST.getlist(f"diner_{key}") for key in DINER_KEYS]
-    return [DinerRow(*values) for values in zip(*columns, strict=False)]
-
-
 def _info_form(request: HttpRequest) -> HomeInfoForm:
     info = records.home_info(current_principal(request))
     initial = {"name": info.name, "people": info.people, "version": info.version}
@@ -158,74 +137,30 @@ def _info_form(request: HttpRequest) -> HomeInfoForm:
 def _info_drawer(
     request: HttpRequest,
     form: HomeInfoForm,
-    rows: list[DinerRow],
     *,
-    diners_error: str = "",
-    failure: str = "",
-    focus_add: bool = False,
+    failures: Sequence[str] = (),
     status: int = 200,
 ) -> HttpResponse:
-    moved = any(row.focus for row in rows) or focus_add
+    said = [*failures, *(str(reason) for reason in form.non_field_errors())]
     drawer = {
         "title": "집 정보 고치기",
         "body": "web/_home_form.html",
         "close": f"/house/#{EDIT_BUTTON}",
-        "focus_title": not (form.errors or diners_error or moved),
+        "focus_title": not form.errors,
         "form": form,
-        "diners": rows,
-        "diners_error": diners_error,
-        "focus_add": focus_add,
-        "failure": failure or " ".join(str(reason) for reason in form.non_field_errors()),
+        "failure": " ".join(reason for reason in said if reason),
     }
     return _page(request, {"drawer": drawer}, status=status)
 
 
-def _move_rows(request: HttpRequest, rows: list[DinerRow]) -> HttpResponse:
-    """스크립트 없이 사람을 더하고 뺀다. 저장하지 않는다."""
-    focus_add = False
-    if "add_diner" in request.POST:
-        rows.append(DinerRow(focus="nickname"))
-    else:
-        index = request.POST["del_diner"]
-        rows = [row for number, row in enumerate(rows, 1) if str(number) != index]
-        focus_add = True
-    form = HomeInfoForm(initial=request.POST.dict())
-    return _info_drawer(request, form, rows, focus_add=focus_add)
+def _told(request: HttpRequest, text: str, stale: str, *, undo: int | None = None) -> None:
+    """`stale` 은 저장하지 않은 것. 있으면 오류로 알린다."""
+    said = f"{text} {stale}" if stale else text
+    tell(request, said, undo=undo, error=bool(stale), focus=EDIT_BUTTON)
 
 
-def _diner_text(cannot_eat: list[str], dislikes: list[str]) -> str:
-    avoid, hate = ", ".join(cannot_eat) or "없음", ", ".join(dislikes) or "없음"
-    return f"못 먹는 것 {avoid} · 싫어하는 것 {hate}"
-
-
-def _by_nickname(diners: list[tuple[str, list[str], list[str]]]) -> dict[str, str]:
-    found: dict[str, list[str]] = {}
-    for nickname, cannot_eat, dislikes in diners:
-        found.setdefault(nickname, []).append(_diner_text(cannot_eat, dislikes))
-    return {nickname: " / ".join(texts) for nickname, texts in found.items()}
-
-
-def _diner_pairs(stored: list[dict[str, Any]], rows: list[DinerRow]) -> list[tuple[str, str, str]]:
-    theirs = _by_nickname([(d["nickname"], d["cannot_eat"], d["dislikes"]) for d in stored])
-    mine = _by_nickname(
-        [
-            (
-                row.nickname.strip(),
-                list(dict.fromkeys(split_list(row.cannot_eat))),
-                list(dict.fromkeys(split_list(row.dislikes))),
-            )
-            for row in rows
-        ]
-    )
-    absent = "이 사람 없음"
-    return [
-        (f"사람 · {name or '별명 없음'}", theirs.get(name, absent), mine.get(name, absent))
-        for name in {**theirs, **mine}
-    ]
-
-
-def _clash(request: HttpRequest, form: HomeInfoForm, rows: list[DinerRow]) -> HttpResponse:
-    """먼저 바뀐 지금 값과 내 값을 나란히 보이고 고르게 한다. 집주인만 고치니 「가족」이 아니다."""
+def _clash(request: HttpRequest, form: HomeInfoForm, stale: str) -> HttpResponse:
+    """먼저 바뀐 지금 값과 내 값을 나란히 보이고 고르게 한다."""
     info = records.home_info(current_principal(request))
     mine: Mapping[str, list[str]] = {name: list(dict.fromkeys(form.items(name))) for name in LISTS}
     pairs = [
@@ -236,80 +171,56 @@ def _clash(request: HttpRequest, form: HomeInfoForm, rows: list[DinerRow]) -> Ht
         (label, ", ".join(getattr(info, name)) or "없음", ", ".join(mine[name]) or "없음")
         for name, label in zip(LISTS, LIST_LABELS, strict=True)
     ]
-    if "diners" in request.POST:
-        pairs += _diner_pairs(info.diners, rows)
     differences = [pair for pair in pairs if pair[1] != pair[2]]
     if not differences:
-        tell(request, "바뀐 것이 없습니다.", focus=EDIT_BUTTON)
+        _told(request, UNCHANGED, stale)
         return redirect("house")
-    # 내가 보낸 값은 그대로 다시 싣고, 읽은 판만 지금 것으로 바꾼다.
-    names = ("name", "people", *LISTS, "diners", *(f"diner_{key}" for key in DINER_KEYS))
+    # 내가 보낸 값은 그대로 다시 싣고, 읽은 판만 지금 것으로 바꾼다. 옛 화면의 사람 칸은 싣지 않고
+    # 표시만 남긴다 — 저장한 뒤에도 알린다.
+    names = ("name", "people", *LISTS, "diners")
     carried = [(name, value) for name in names for value in request.POST.getlist(name)]
     carried.append(("version", str(info.version)))
     drawer = {
-        "title": "먼저 바뀐 내용이 있습니다",
+        "title": "다른 사람이 먼저 고쳤습니다",
         "body": "web/_stock_clash.html",
-        "theirs": "지금",
         "close": f"/house/#{EDIT_BUTTON}",
         "focus_title": True,
         "item_name": info.name,
         "differences": differences,
         "carried": carried,
+        "failure": stale,
     }
     return _page(request, {"drawer": drawer}, status=409)
 
 
 def _rejected(
-    request: HttpRequest, form: HomeInfoForm, rows: list[DinerRow], error: InvalidArgs
+    request: HttpRequest, form: HomeInfoForm, error: InvalidArgs, stale: str
 ) -> HttpResponse:
-    """서비스가 거절한 까닭을 그 칸에 붙인다. 사람 칸은 `diners.<차례>.<칸>` 이다."""
-    found: dict[int, dict[str, str]] = {}
-    diners_error = ""
+    """서비스가 거절한 까닭을 그 칸에 붙인다."""
     for key, reasons in error.fields.items():
-        parts = key.split(".")
-        if "diners" not in parts:
-            name = parts[-1]
-            form.add_error(name if name in form.fields else None, reasons[0])
-        elif parts[-1] == "diners":
-            diners_error = reasons[0]
-        else:
-            found.setdefault(int(parts[-2]), {})[parts[-1]] = reasons[0]
-    for index, errors in found.items():
-        rows[index] = replace(rows[index], errors=errors)
-    if found:
-        first = min(found)
-        focus = next(key for key in DINER_KEYS if key in found[first])
-        rows[first] = replace(rows[first], focus=focus)
-    return _info_drawer(request, form, rows, diners_error=diners_error, status=400)
+        name = key.rsplit(".", 1)[-1]
+        form.add_error(name if name in form.fields else None, reasons[0])
+    return _info_drawer(request, form, failures=[stale], status=400)
 
 
 @require_http_methods(["GET", "POST"])
 @_in_home
 def edit(request: HttpRequest) -> HttpResponse:
+    """이름·인원·「모두」·조리 도구. 사람 목록은 보내지도 바꾸지도 않는다."""
     principal = current_principal(request)
     if request.method == "GET":
-        require(principal, "pantry.manage")
-        return _info_drawer(request, _info_form(request), _stored_rows(request))
+        return _info_drawer(request, _info_form(request))
+    stale = DINERS_NOT_SAVED if "diners" in request.POST else ""
     if request.POST.get("keep") == "theirs":
-        tell(request, "지금 값을 그대로 뒀습니다.", focus=EDIT_BUTTON)
+        _told(request, THEIRS_KEPT, stale)
         return redirect("house")
-    rows = _posted_rows(request)
+    # 옛 화면의 사람 더하기·빼기 단추는 저장하지 않는다.
     if "add_diner" in request.POST or "del_diner" in request.POST:
-        require(principal, "pantry.manage")
-        return _move_rows(request, rows)
-    # 아무것도 적지 않은 줄은 뺀다.
-    rows = [row for row in rows if not row.blank]
+        form = HomeInfoForm(initial=request.POST.dict())
+        return _info_drawer(request, form, failures=[stale or DINERS_NOT_SAVED])
     form = HomeInfoForm(request.POST)
     if not form.is_valid():
-        require(principal, "pantry.manage")
-        return _info_drawer(request, form, rows, status=400)
-    # `diners` 표시가 없는 폼(이 칸이 생기기 전에 연 화면)은 사람 목록을 바꾸지 않는다.
-    diners = None
-    if "diners" in request.POST:
-        diners = [
-            services.Diner(row.nickname, split_list(row.cannot_eat), split_list(row.dislikes))
-            for row in rows
-        ]
+        return _info_drawer(request, form, failures=[stale], status=400)
     change = services.UpdateHome(
         version=form.cleaned_data["version"] or 0,
         name=form.cleaned_data["name"],
@@ -317,19 +228,246 @@ def edit(request: HttpRequest) -> HttpResponse:
         cannot_eat=form.items("cannot_eat"),
         dislikes=form.items("dislikes"),
         tools=form.items("tools"),
-        diners=diners,
     )
     try:
         saved = services.apply_changes(principal, [change])
     except services.ChangesConflict:
-        return _clash(request, form, rows)
+        return _clash(request, form, stale)
     except InvalidArgs as error:
-        return _rejected(request, form, rows, error)
+        return _rejected(request, form, error, stale)
     except DatabaseError:
-        return _info_drawer(request, form, rows, failure=SAVE_FAILED, status=503)
-    text = "바뀐 것이 없습니다." if saved.batch is None else "집 정보를 고쳤습니다."
-    tell(request, text, undo=saved.batch, focus=EDIT_BUTTON)
+        return _info_drawer(request, form, failures=[SAVE_FAILED, stale], status=503)
+    text = UNCHANGED if saved.batch is None else "집 정보를 고쳤습니다."
+    _told(request, text, stale, undo=saved.batch)
     return redirect("house")
+
+
+# ── 사람 한 명 ───────────────────────────────────────────────────────────────
+#
+# 주소에는 차례 번호만 쓴다. 별명과 목록의 값은 본문으로만 오간다. 저장할 때는 폼을 열 때 읽은 값
+# (`was_*`)으로 그 사람을 찾는다.
+
+
+@dataclass(frozen=True, slots=True)
+class DinerFields:
+    """사람 서랍의 칸. 목록 칸은 쉼표로 나눈 글이다."""
+
+    nickname: str = ""
+    cannot_eat: str = ""
+    dislikes: str = ""
+
+    def diner(self) -> services.Diner:
+        return services.Diner(
+            self.nickname.strip(), split_list(self.cannot_eat), split_list(self.dislikes)
+        )
+
+
+def _stored(diner: Mapping[str, object]) -> services.Diner:
+    return services.Diner(**diner)  # type: ignore[arg-type]  # 저장해 둔 꼴 그대로다
+
+
+def _read(request: HttpRequest) -> services.Diner | None:
+    """폼을 열 때 읽은 그 사람. 쉼표가 든 항목이 있어 항목마다 따로 싣는다."""
+    if "was_nickname" not in request.POST:
+        return None
+    return services.Diner(
+        request.POST["was_nickname"],
+        request.POST.getlist("was_cannot_eat"),
+        request.POST.getlist("was_dislikes"),
+    )
+
+
+def _diners(request: HttpRequest) -> list[services.Diner]:
+    info = records.home_info(current_principal(request))
+    return [_stored(diner) for diner in info.diners]
+
+
+def _position(diners: Sequence[services.Diner], nickname: str) -> int:
+    """그 별명의 차례(1부터). 없으면 0."""
+    return next((number for number, diner in enumerate(diners, 1) if diner.nickname == nickname), 0)
+
+
+def _diner_button(number: int) -> str:
+    return f"diner-{number}" if number else ADD_DINER_BUTTON
+
+
+def _diner_drawer(
+    request: HttpRequest,
+    fields: DinerFields,
+    *,
+    request_key: str,
+    number: int = 0,
+    read: services.Diner | None = None,
+    again: str = "",
+    errors: Mapping[str, str] | None = None,
+    failure: str = "",
+    status: int = 200,
+) -> HttpResponse:
+    """`read` 가 있으면 고치기, 없으면 더하기. `again` 은 뺀 사람을 다시 더하는 별명."""
+    errors = errors or {}
+    editing = read is not None
+    focus = next((key for key in DINER_KEYS if key in errors), "")
+    if not focus and not editing:
+        focus = "nickname"
+    drawer = {
+        "title": "사람 고치기" if editing else "사람 더하기",
+        "body": "web/_diner_form.html",
+        "close": f"/house/#{_diner_button(number)}",
+        "focus_title": not focus,
+        "focus": focus,
+        "fields": fields,
+        "errors": errors,
+        "read": read,
+        "again": again,
+        "request_key": request_key,
+        "failure": failure,
+    }
+    return _page(request, {"drawer": drawer}, status=status)
+
+
+def _diner_text(diner: services.Diner) -> str:
+    avoid = ", ".join(diner.cannot_eat) or "없음"
+    hate = ", ".join(diner.dislikes) or "없음"
+    return f"못 먹는 것 {avoid} · 싫어하는 것 {hate}"
+
+
+def _diner_clash(
+    request: HttpRequest, fields: DinerFields, nickname: str, *, remove: bool
+) -> HttpResponse:
+    """`nickname` 사람을 그사이 고쳤거나 뺐다. 그 사람의 지금 값과 내 값만 보인다."""
+    diners = _diners(request)
+    number = _position(diners, nickname)
+    mine = fields.diner()
+    values = [("nickname", mine.nickname), ("intent", "remove" if remove else "save")]
+    values += [("cannot_eat", fields.cannot_eat), ("dislikes", fields.dislikes)]
+    if number:
+        now_is = diners[number - 1]
+        values.append(("was_nickname", now_is.nickname))
+        values += [("was_cannot_eat", item) for item in now_is.cannot_eat]
+        values += [("was_dislikes", item) for item in now_is.dislikes]
+        if remove:
+            differences = [("사람", _diner_text(now_is), "뺌")]
+            yes = "빼기"
+        else:
+            pairs = [
+                ("별명", now_is.nickname, mine.nickname),
+                (
+                    "못 먹는 것",
+                    ", ".join(now_is.cannot_eat) or "없음",
+                    ", ".join(dict.fromkeys(mine.cannot_eat)) or "없음",
+                ),
+                (
+                    "싫어하는 것",
+                    ", ".join(now_is.dislikes) or "없음",
+                    ", ".join(dict.fromkeys(mine.dislikes)) or "없음",
+                ),
+            ]
+            differences = [pair for pair in pairs if pair[1] != pair[2]]
+            yes = "내 값으로 바꾸기"
+    else:
+        if remove:
+            tell(request, "이미 뺐거나 별명이 바뀐 사람입니다.", focus=ADD_DINER_BUTTON)
+            return redirect("house")
+        # 둘이 별명을 똑같이 바꿨다.
+        same = _position(diners, mine.nickname)
+        differences = []
+        if not (same and records.same_diner(asdict(diners[same - 1]), mine)):
+            differences = [("사람", "뺐거나 별명을 바꿨습니다", _diner_text(mine))]
+        values.append(("again", nickname))
+        yes = "다시 더하기"
+    if not differences:
+        tell(request, UNCHANGED, focus=_diner_button(number))
+        return redirect("house")
+    values.append(("request_key", uuid4().hex))
+    drawer = {
+        "title": "다른 사람이 먼저 고쳤습니다",
+        "body": "web/_stock_clash.html",
+        "close": f"/house/#{_diner_button(number)}",
+        "focus_title": True,
+        "item_name": nickname,
+        "differences": differences,
+        "carried": values,
+        "yes": yes,
+    }
+    return _page(request, {"drawer": drawer}, status=409)
+
+
+def _save_diner(request: HttpRequest, number: int) -> HttpResponse:
+    """`number` 가 0 이면 더하기."""
+    principal = current_principal(request)
+    fields = DinerFields(*(request.POST.get(key, "") for key in DINER_KEYS))
+    read = _read(request) if number else None
+    again = request.POST.get("again", "") if number else ""
+    if request.POST.get("keep") == "theirs":
+        held = _position(_diners(request), read.nickname) if read else 0
+        tell(request, THEIRS_KEPT, focus=_diner_button(held))
+        return redirect("house")
+    remove = read is not None and request.POST.get("intent") == "remove"
+    change: services.AddDiner | services.UpdateDiner | services.RemoveDiner
+    if read is None:
+        change = services.AddDiner(fields.diner(), again=again)
+    elif remove:
+        change = services.RemoveDiner(read)
+    else:
+        change = services.UpdateDiner(read, fields.diner())
+    key = request.POST.get("request_key", "")
+
+    def again_drawer(
+        *, request_key: str, errors: Mapping[str, str] | None = None, failure: str = "", status: int
+    ) -> HttpResponse:
+        return _diner_drawer(
+            request,
+            fields,
+            number=number,
+            read=read,
+            again=again,
+            request_key=request_key,
+            errors=errors,
+            failure=failure,
+            status=status,
+        )
+
+    try:
+        saved = services.apply_changes(principal, [change], request_key=key)
+    except services.ChangesConflict:
+        return _diner_clash(request, fields, read.nickname if read else again, remove=remove)
+    except InvalidArgs as error:
+        errors = {name.rsplit(".", 1)[-1]: said[0] for name, said in error.fields.items()}
+        rest = " ".join(said for name, said in errors.items() if name not in DINER_KEYS)
+        return again_drawer(request_key=uuid4().hex, errors=errors, failure=rest, status=400)
+    except Conflict as error:
+        return again_drawer(request_key=uuid4().hex, failure=str(error), status=409)
+    except DatabaseError:
+        # 저장됐는지 모른다 — 같은 키로 다시 눌러야 두 번 저장하지 않는다.
+        return again_drawer(request_key=key, failure=SAVE_FAILED, status=503)
+    name = read.nickname if read is not None and remove else fields.nickname.strip()
+    held = 0 if remove else _position(_diners(request), name)
+    done = "뺐습니다" if remove else "더했습니다" if read is None else "고쳤습니다"
+    text = UNCHANGED if saved.batch is None else f"{with_eul(name)} {done}."
+    tell(request, text, undo=saved.batch, focus=_diner_button(held))
+    return redirect("house")
+
+
+@require_http_methods(["GET", "POST"])
+@_in_home
+def add_diner(request: HttpRequest) -> HttpResponse:
+    if request.method == "GET":
+        return _diner_drawer(request, DinerFields(), request_key=uuid4().hex)
+    return _save_diner(request, 0)
+
+
+@require_http_methods(["GET", "POST"])
+@_in_home
+def edit_diner(request: HttpRequest, number: int) -> HttpResponse:
+    if request.method == "POST" and number:
+        return _save_diner(request, number)
+    diners = _diners(request)
+    if not 1 <= number <= len(diners):
+        tell(request, "그 사람이 없습니다.", error=True, focus=ADD_DINER_BUTTON)
+        return _page(request, status=404)
+    diner = diners[number - 1]
+    fields = DinerFields(diner.nickname, ", ".join(diner.cannot_eat), ", ".join(diner.dislikes))
+    return _diner_drawer(request, fields, number=number, read=diner, request_key=uuid4().hex)
 
 
 # ── 초대 ─────────────────────────────────────────────────────────────────────
@@ -441,7 +579,10 @@ def leave(request: HttpRequest) -> HttpResponse:
     return _confirm(
         request,
         title="집에서 나갈까요?",
-        body=f"남긴 기록은 「{name}」에 그대로 있습니다. 다시 들어오려면 새 초대가 필요합니다.",
+        body=(
+            f"남긴 기록은 「{name}」에 그대로 있습니다. 사람별로 적은 것도 집에 남으니, 지우려면 "
+            "먼저 빼세요. 다시 들어오려면 새 초대가 필요합니다."
+        ),
         yes="나가기",
         opener="leave",
         failure=failure,

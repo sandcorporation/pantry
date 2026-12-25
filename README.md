@@ -24,8 +24,8 @@ AI 앱은 인증 서버(`OIDC_ISSUER`)의 OAuth 클라이언트로 등록돼 있
 | 스코프 | 도구 |
 | --- | --- |
 | `pantry.read` | `get_pantry`, `get_recipe`, `list_changes` |
-| `pantry.write` | `apply_changes`, `finish_shopping`, `undo_change` |
-| `pantry.manage` | `update_home`(집주인만) |
+| `pantry.write` | `apply_changes`, `finish_shopping`, `undo_change`, `update_home` |
+| `pantry.manage` | 없음 |
 
 ## 날마다 도는 일
 
@@ -48,7 +48,7 @@ AI 앱은 인증 서버(`OIDC_ISSUER`)의 OAuth 클라이언트로 등록돼 있
 | `/shopping/`, `/shopping/<번호>/` | 장보기 목록·더하기·고치기 |
 | `/recipes/`, `/recipes/<번호>/` | 레시피 목록·읽기, 아래 주소에서 고치기·지우기 |
 | `/log/`, `/log/changes/` | 해 먹은 것·바뀐 것 |
-| `/house/` | 집 정보·구성원·초대 링크·AI 연결·로그아웃, 아래 주소에서 고치기·내보내기·나가기·집 지우기 |
+| `/house/` | 집 정보·구성원·초대 링크·AI 연결·로그아웃, 아래 주소에서 고치기·사람 더하기와 고치기·내보내기·나가기·집 지우기 |
 | `/undo/<묶음>/` | 되돌리기(POST) |
 | `/invite/` | 초대 받기. 링크는 `/invite/#<토큰>` |
 | `/kit/auth/social/sandcorp/callback/` | 로그인 콜백(인증 서버에 등록) |

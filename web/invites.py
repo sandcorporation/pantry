@@ -43,10 +43,15 @@ def link(request: HttpRequest, token: str) -> str:
     return f"{request.build_absolute_uri(reverse('invite'))}#{token}"
 
 
-def why(error: KitError) -> tuple[str, str]:
-    """쓸 수 없는 까닭과 그 설명."""
+def why(error: KitError, *, owner: bool = False) -> tuple[str, str]:
+    """쓸 수 없는 까닭과 그 설명. `owner` 는 보는 사람이 지금 집의 집주인인가."""
     if isinstance(error, invites.OtherHome):
-        return "이미 다른 집에 들어가 있습니다.", "한 사람은 집 하나에만 들어갈 수 있습니다."
+        way = (
+            "지금 집을 지우면 들어올 수 있습니다. 집을 지우면 그 집의 자료가 사라집니다."
+            if owner
+            else "지금 집에서 나가면 들어올 수 있습니다."
+        )
+        return "이미 다른 집에 들어가 있습니다.", f"한 사람은 집 하나에만 들어갈 수 있습니다. {way}"
     if isinstance(error, InviteUnusable):
         return REASONS[str(error.extra["reason"])], ASK_AGAIN
     return "쓸 수 없는 링크입니다.", ASK_AGAIN
@@ -74,9 +79,9 @@ def _page(request: HttpRequest, context: dict[str, object], status: int = 200) -
 
 def _refused(request: HttpRequest, error: KitError) -> HttpResponse:
     user = request.user
-    has_home = isinstance(user, User) and homes.active_membership(user.pk) is not None
-    title, detail = why(error)
-    context: dict[str, object] = {"refused": title, "detail": detail, "has_home": has_home}
+    held = homes.active_membership(user.pk) if isinstance(user, User) else None
+    title, detail = why(error, owner=held is not None and homes.is_owner(held))
+    context: dict[str, object] = {"refused": title, "detail": detail, "has_home": held is not None}
     return _page(request, context, error.status)
 
 

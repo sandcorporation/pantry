@@ -182,13 +182,17 @@ def undo_change(context: ToolContext, args: UndoChangeArgs) -> dict[str, object]
     return _saved(saved)
 
 
-@tool(name="update_home", scope="pantry.manage", args=UpdateHomeArgs)
+@tool(name="update_home", scope="pantry.write", args=UpdateHomeArgs)
 def update_home(context: ToolContext, args: UpdateHomeArgs) -> dict[str, object]:
-    """집 정보를 고친다(집주인만). 보낸 칸만 바뀌고 목록은 전체를 바꾼다.
+    """집 정보를 고친다. 보낸 칸만 바뀌고 목록은 전체를 바꾼다.
 
     `cannot_eat`·`dislikes` 는 모두의 것, `diners` 는 사람별(별명·못 먹는 것·싫어하는 것)이다.
     `diners` 를 보내면 보내지 않은 사람은 지워진다. 한 사람만 고칠 때도 get_pantry 의 home.diners 를
-    먼저 읽고, 고친 것을 합쳐 모든 사람을 보낸다. `diners` 를 아예 보내지 않으면 바꾸지 않는다."""
+    먼저 읽고, 고친 것을 합쳐 모든 사람을 보낸다. `diners` 를 아예 보내지 않으면 바꾸지 않는다.
+
+    말하는 사람의 별명을 모르면 여쭙는다. 「나」나 「짝」처럼 말하는 사람에 따라 달라지는 말은
+    별명으로 저장하지 않는다 — 두 사람이 각자 AI 를 쓰면 누구인지 알 수 없다. 이미 그렇게 적힌
+    별명은 시키지 않으면 바꾸지 않는다."""
     args.checked()
     diners = None
     if args.diners is not None:
