@@ -4,6 +4,7 @@
 """
 
 from contextlib import suppress
+from dataclasses import dataclass
 
 from django.contrib.auth.models import User
 from django.db import transaction
@@ -16,6 +17,7 @@ from sandcorp_kit.core.ids import new_ulid
 from sandcorp_kit.core.models import Membership, Tenant
 from sandcorp_kit.core.principal import SESSION_ISSUER, Principal
 from sandcorp_kit.core.tenancy import TenantCandidate, session_principal
+from sandcorp_kit.perm.check import require
 from sandcorp_kit.perm.invites import lock_user
 from sandcorp_kit.perm.models import Role, RoleAssignment
 from sandcorp_kit.perm.roles import disable_membership, role_keys
@@ -77,6 +79,30 @@ def create_home(user: User, name: str, people: int) -> Tenant:
             tenant_id=tenant.pk,
         )
     return tenant
+
+
+@dataclass(frozen=True, slots=True)
+class Member:
+    membership_id: int
+    user: User
+    is_owner: bool
+
+
+def members(principal: Principal) -> list[Member]:
+    """지금 집의 구성원. 집주인이 맨 앞, 그다음은 들어온 차례."""
+    require(principal, "pantry.read")
+    rows = list(
+        Membership.objects.select_related("user")
+        .filter(tenant=current_tenant(), status=Membership.Status.ACTIVE)
+        .order_by("pk")
+    )
+    owners = set(
+        RoleAssignment.objects.filter(membership__in=rows, role__key=OWNER).values_list(
+            "membership_id", flat=True
+        )
+    )
+    found = [Member(row.pk, row.user, row.pk in owners) for row in rows]
+    return sorted(found, key=lambda member: not member.is_owner)
 
 
 def remove_member(principal: Principal, membership_id: int) -> Membership:

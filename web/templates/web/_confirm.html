@@ -1,0 +1,22 @@
+{# 되돌릴 수 없는 일의 확인. `confirm`: title, body, yes, close, name(적어서 확인), name_eul, error, failure. #}
+<dialog class="sc-dialog" id="confirm" aria-labelledby="c-title" aria-describedby="c-desc" data-close="{{ confirm.close }}" open>
+  <form method="post" action="{{ request.path }}" novalidate>
+    {% csrf_token %}
+    <div class="sc-dialog-body">
+      <h2 class="sc-dialog-title" id="c-title">{{ confirm.title }}</h2>
+      <p id="c-desc" class="pt-house-text">{% if confirm.name %}<b class="sc-tone-danger">되돌릴 수 없습니다.</b> {% endif %}{{ confirm.body }}</p>
+      {% if confirm.failure %}<div class="sc-alert sc-alert--error" role="alert">{{ confirm.failure }}</div>{% endif %}
+      {% if confirm.name %}
+        <div class="sc-field">
+          <label class="sc-field-label" for="f-confirm">지우려면 「{{ confirm.name }}」{{ confirm.name_eul }} 입력하세요</label>
+          <input class="sc-input" id="f-confirm" name="name" autocomplete="off"{% if confirm.error %} aria-invalid="true" aria-describedby="e-confirm" autofocus{% endif %}>
+          {% if confirm.error %}<span class="sc-field-error" id="e-confirm" role="alert">{{ confirm.error }}</span>{% endif %}
+        </div>
+      {% endif %}
+    </div>
+    <div class="sc-dialog-foot">
+      <a class="sc-btn sc-btn--secondary sc-btn--sm" href="{{ confirm.close }}"{% if not confirm.error %} autofocus{% endif %}>그만두기</a>
+      <button class="sc-btn sc-btn--danger sc-btn--sm">{{ confirm.yes }}</button>
+    </div>
+  </form>
+</dialog>

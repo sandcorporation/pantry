@@ -10,7 +10,7 @@
     {% if request.user.is_authenticated %}{% include "web/_mine.html" %}{% endif %}
   {% elif preview %}
     <div>
-      <h1>{% if preview.inviter_name %}{{ preview.inviter_name }} 님이 「{{ preview.home_name }}」에 초대했습니다{% else %}「{{ preview.home_name }}」에 초대받았습니다{% endif %}</h1>
+      <h1>「{{ preview.home_name }}」에 초대받았습니다</h1>
       <p>재고·장보기·레시피·기록을 함께 보고 고칩니다.</p>
     </div>
     {% if request.user.is_authenticated %}

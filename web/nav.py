@@ -19,6 +19,7 @@ ITEMS = (
     Item("shopping", "장보기", "shopping"),
     Item("recipes", "레시피", "recipes"),
     Item("log", "기록", "log"),
+    Item("house", "집", "house"),
 )
 
 

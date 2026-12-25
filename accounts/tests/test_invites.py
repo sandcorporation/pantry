@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 import pytest
 from django.apps import apps
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test import Client
@@ -72,6 +73,7 @@ def test_a_family_member_joins_by_the_link_after_logging_in(idp: Idp) -> None:
 
     before = _open(guest, token)
     assert "「우리 집」에 초대받았습니다" in before
+    assert "님이" not in before
     assert 'href="/kit/auth/social/sandcorp/start/?next=/invite/"' in before
 
     start = guest.get("/kit/auth/social/sandcorp/start/", {"next": "/invite/"})
@@ -82,6 +84,7 @@ def test_a_family_member_joins_by_the_link_after_logging_in(idp: Idp) -> None:
     assert back["Location"] == "/invite/"
     page = guest.get("/invite/").content.decode()
     assert "들어가기" in page and "에 동의합니다" in page
+    assert f'href="{settings.TERMS_URL}"' in page and f'href="{settings.PRIVACY_URL}"' in page
 
     joined = _join(guest)
 
@@ -279,21 +282,20 @@ def test_only_a_web_session_accepts() -> None:
 
 
 @pytest.mark.django_db
-def test_the_preview_shows_a_name_and_never_the_email_or_username() -> None:
+def test_the_preview_shows_only_the_home_name() -> None:
     owner = find_or_create_user(ISSUER, "owner", "owner@example.test")
     homes.create_home(owner, "우리 집", 2)
     _, token = _invite(owner)
     _, client = _person("guest")
 
-    nameless = _open(client, token)
     owner.first_name = "집주인이름"
     owner.save(update_fields=["first_name"])
-    named = client.get("/invite/").content.decode()
 
-    assert "「우리 집」에 초대받았습니다" in nameless
-    assert "집주인이름 님이 「우리 집」에 초대했습니다" in named
-    for page in (nameless, named):
-        assert "owner@example.test" not in page and owner.username not in page
+    shown = _open(client, token)
+
+    assert "「우리 집」에 초대받았습니다" in shown
+    for hidden in ("집주인이름", "owner@example.test", owner.username):
+        assert hidden not in shown
 
 
 def _every_row() -> str:

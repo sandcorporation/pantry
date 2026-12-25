@@ -41,8 +41,6 @@ class PendingInvite:
 @dataclass(frozen=True, slots=True)
 class Preview:
     home_name: str
-    # 화면에 보일 이름. 없으면 빈 문자열 — 메일이나 사용자 이름으로 대신하지 않는다.
-    inviter_name: str
     expires_at: datetime
     # 살펴본 사람이 이미 그 집의 구성원.
     member: bool
@@ -86,9 +84,7 @@ def peek(token: str, user: User | None = None) -> Preview:
     held = None if user is None else active_membership(user.pk)
     if held is not None and held.tenant_id != found.tenant.pk:
         raise OtherHome("이미 다른 집에 들어가 있습니다.")
-    inviter = found.invited_by
-    name = inviter.get_full_name().strip() if isinstance(inviter, User) else ""
-    return Preview(found.tenant.name, name, found.expires_at, held is not None)
+    return Preview(found.tenant.name, found.expires_at, held is not None)
 
 
 @sensitive_variables("token")

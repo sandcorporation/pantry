@@ -43,6 +43,18 @@ class RecipeForm(forms.Form):
         return next((name for name in self.fields if name in self.errors), "")
 
 
+class HomeInfoForm(HomeForm):
+    """집 정보 고치기. 목록은 쉼표로 나눈다. `version` 은 읽은 판."""
+
+    cannot_eat = forms.CharField(required=False)
+    dislikes = forms.CharField(required=False)
+    tools = forms.CharField(required=False)
+    version = forms.IntegerField(required=False)
+
+    def items(self, name: str) -> list[str]:
+        return [part.strip() for part in self.cleaned_data[name].split(",") if part.strip()]
+
+
 class StockForm(forms.Form):
     """더하기와 고치기. `version` 은 읽은 줄의 판, `request_key` 는 두 번 누름을 막는다."""
 

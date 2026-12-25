@@ -159,3 +159,27 @@ textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
   .pt-read { max-width: 48rem; }
 }
 .pt-shelves > div[hidden], .sc-toolbar-search[hidden], .pt-li[hidden], .pt-shelf[hidden], .pt-step .sc-btn[hidden], .pt-touch[hidden] { display: none; }
+
+/* 집과 초대 */
+.pt-solo h1 + p { margin-top: var(--space-3); }
+.pt-pair { display: grid; gap: var(--space-6); }
+.pt-pair > * { min-width: 0; align-content: start; }
+.pt-stack { display: grid; gap: var(--space-6); }
+.pt-house-empty { padding-top: var(--space-3); }
+.pt-house-text { padding: var(--space-3) 0; }
+.pt-copy { display: flex; gap: var(--space-2); }
+.pt-copy .sc-input { min-width: 0; flex: 1; font-family: var(--font-mono); font-size: 0.8125rem; text-overflow: ellipsis; }
+.pt-copy .sc-btn { flex-shrink: 0; }
+.pt-copy .sc-btn[hidden] { display: none; }
+.pt-fresh { display: grid; gap: var(--space-3); border-top: 0; }
+.sc-list > li.pt-member { align-items: center; flex-wrap: nowrap; }
+.pt-member > div { min-width: 0; }
+.pt-account { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; color: var(--color-ink); }
+.pt-account > span { min-width: 0; }
+.pt-leave { padding-top: var(--space-4); border-top: 1px solid var(--color-line); }
+@media (max-width: 720px) {
+  .pt-copy .sc-input { font-size: 0.8125rem; }
+}
+@media (min-width: 721px) {
+  .pt-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); }
+}
