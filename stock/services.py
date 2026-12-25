@@ -1,21 +1,37 @@
-"""재고의 읽기와 쓰기. 웹과 MCP 가 같은 함수를 지난다."""
+"""재고의 읽기와 모든 쓰기·되돌리기. 웹과 MCP 가 같은 함수를 지난다.
+
+해 먹은 기록·레시피·집 정보의 변경과 읽기는 `stock.records` 에 있다."""
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
 from django.utils.timezone import localdate
+from sandcorp_kit.audit.security import deny
 from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.errors import Conflict, InvalidArgs, NotFound
 from sandcorp_kit.core.principal import Principal
-from sandcorp_kit.perm.check import require
+from sandcorp_kit.perm.check import check, require
 
 from stock import batches
-from stock.batches import STOCK, Draft, Saved, Values
-from stock.models import Amount, Batch, StockItem, amount_text
+from stock.batches import HOME, STOCK, TARGETS, Draft, Saved, Values
+from stock.models import Amount, Batch, Change, StockItem, amount_text
+
+# 다른 종류의 변경도 호출하는 쪽은 여기서 가져간다.
+from stock.records import AddCook as AddCook
+from stock.records import AddRecipe as AddRecipe
+from stock.records import Ingredient as Ingredient
+from stock.records import RecordChange, find_row, record_data
+from stock.records import RemoveCook as RemoveCook
+from stock.records import RemoveRecipe as RemoveRecipe
+from stock.records import UpdateCook as UpdateCook
+from stock.records import UpdateHome as UpdateHome
+from stock.records import UpdateRecipe as UpdateRecipe
+from stock.records import Wrong as _Wrong
+from stock.records import apply as apply_record
 
 MAX_NAME = 50
 MAX_UNIT = 10
@@ -78,6 +94,7 @@ class RemoveStock:
 
 
 type StockChange = AddStock | UseStock | UpdateStock | RemoveStock
+type AnyChange = StockChange | RecordChange
 
 
 def row_data(row_id: str, values: Values) -> dict[str, object]:
@@ -110,6 +127,13 @@ def stock_row(item: StockItem) -> dict[str, object]:
     return row_data(str(item.pk), STOCK.snapshot(item))
 
 
+def data_of(target: str, row_id: str, values: Values) -> dict[str, object]:
+    """묶음의 변경(`RowChange`) 한쪽의 줄 모양."""
+    if target == STOCK.key:
+        return row_data(row_id, values)
+    return record_data(TARGETS[target], row_id, values)
+
+
 # ── 거절 ─────────────────────────────────────────────────────────────────────
 
 
@@ -137,6 +161,9 @@ class ChangesConflict(Conflict, _Problems):
 
 
 def _row_line(row: dict[str, Any]) -> str:
+    if "amount" not in row:
+        # 값은 `.problems` 의 `rows` 에만 싣는다 — 문장에는 「못 먹는 것」이 들지 않는다.
+        return f"[id {row['id']}, version {row['version']}] {row.get('name') or row.get('menu')}"
     amount = row["amount"]
     count = None if amount["count"] is None else Decimal(str(amount["count"]))
     due = row["expires"]["date"] if row["expires"] else "없음"
@@ -165,15 +192,6 @@ def _rejection(problems: Sequence[Problem], *, conflict: bool) -> InvalidArgs | 
     )
     error.problems = tuple(problems)
     return error
-
-
-@dataclass
-class _Wrong(Exception):
-    """변경 하나가 틀렸다. 묶음 전체를 거절하려고 모은다."""
-
-    fields: dict[str, str]
-    rows: Sequence[StockItem] = field(default=())
-    conflict: bool = False
 
 
 # ── 값 다듬기 ────────────────────────────────────────────────────────────────
@@ -235,16 +253,7 @@ def _was_used_up(draft: Draft, item: StockItem) -> bool:
 
 
 def _item(draft: Draft, item_id: str, version: int | None) -> StockItem:
-    """이 집의 줄. `version` 을 보냈으면 그 값일 때만."""
-    digits = len(item_id) <= 19 and item_id.isascii() and item_id.isdigit()
-    number = int(item_id) if digits else 0
-    item = StockItem.objects.filter(pk=number).first() if 0 < number < 2**63 else None
-    if item is None:
-        raise _Wrong({"id": "그 줄이 없습니다."})
-    stored = draft.stored(STOCK, item)
-    if version is not None and stored is not None and version != stored["version"]:
-        raise _Wrong({"version": "다른 사람이 먼저 고쳤습니다."}, [item], conflict=True)
-    return item
+    return find_row(draft, STOCK, StockItem, item_id, version)
 
 
 # ── 변경 하나 ────────────────────────────────────────────────────────────────
@@ -361,7 +370,7 @@ def _update(draft: Draft, change: UpdateStock) -> None:
         draft.change(STOCK, item, **values)
 
 
-def _apply(draft: Draft, change: StockChange) -> None:
+def _apply(draft: Draft, change: AnyChange) -> None:
     match change:
         case AddStock():
             _add(draft, change)
@@ -371,12 +380,16 @@ def _apply(draft: Draft, change: StockChange) -> None:
             _update(draft, change)
         case RemoveStock():
             draft.delete(STOCK, _item(draft, change.item_id, change.version))
+        case _:
+            apply_record(draft, change)
 
 
-def _label(change: StockChange) -> str:
+def _label(change: AnyChange) -> str:
     """거절 문장에 적을 이름."""
-    if isinstance(change, AddStock | UseStock | UpdateStock) and change.name:
-        return change.name.strip()
+    if isinstance(change, UpdateHome):
+        return "집 정보"
+    if name := getattr(change, "name", None) or getattr(change, "menu", None):
+        return str(name).strip()
     item_id = getattr(change, "item_id", None)
     return f"id {item_id}" if item_id else ""
 
@@ -384,13 +397,22 @@ def _label(change: StockChange) -> str:
 # ── 쓰기와 읽기 ──────────────────────────────────────────────────────────────
 
 
+def _require_manage(principal: Principal, message: str) -> None:
+    """집 정보를 바꾸는 일은 `pantry.manage`(집주인). 거부는 보안 기록에 남는다."""
+    if not check(principal, "pantry.manage"):
+        raise deny("pantry.manage", message=message)
+
+
 def apply_changes(
-    principal: Principal, changes: Sequence[StockChange], *, request_key: str = ""
+    principal: Principal, changes: Sequence[AnyChange], *, request_key: str = ""
 ) -> Saved:
     """변경 목록을 한 묶음으로 저장한다. 하나라도 틀리면 전부 저장하지 않는다.
 
     같은 `request_key` 가 다시 오면 저장하지 않고 처음 결과를 준다."""
-    require(principal, "pantry.write")
+    if any(isinstance(change, UpdateHome) for change in changes):
+        _require_manage(principal, "집 정보는 집주인만 고칩니다.")
+    if not changes or not all(isinstance(change, UpdateHome) for change in changes):
+        require(principal, "pantry.write")
     if len(request_key) > MAX_REQUEST_KEY:
         raise InvalidArgs(
             f"요청 키는 {MAX_REQUEST_KEY}자까지입니다.", fields={"request_key": ["too_long"]}
@@ -407,9 +429,9 @@ def apply_changes(
             except _Wrong as wrong:
                 # 거절하면 다 되돌아가므로 앞 변경이 고치기 전의 값을 알려 준다.
                 rows = tuple(
-                    row_data(str(item.pk), stored)
-                    for item in wrong.rows
-                    if (stored := draft.stored(STOCK, item)) is not None
+                    data_of(wrong.target.key, str(row.pk), stored)
+                    for row in wrong.rows
+                    if (stored := draft.stored(wrong.target, row)) is not None
                 )
                 conflict = conflict or wrong.conflict
                 for name, reason in wrong.fields.items():
@@ -426,6 +448,8 @@ def undo(principal: Principal, batch_id: int) -> Saved:
         batch = Batch.objects.filter(pk=batch_id).first() if 0 < batch_id < 2**63 else None
         if batch is None:
             raise NotFound("그 묶음이 없습니다.")
+        if Change.objects.filter(batch=batch, target=HOME.key).exists():
+            _require_manage(principal, "집 정보가 든 묶음은 집주인만 되돌립니다.")
         batches.revert(draft, batch)
         return draft.commit(undoes=batch)
 

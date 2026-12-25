@@ -1,7 +1,9 @@
+from typing import Any
+
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
-from sandcorp_kit.core.models import TenantScoped
+from sandcorp_kit.core.models import Tenant, TenantScoped
 
 
 class Amount(models.TextChoices):
@@ -115,3 +117,62 @@ class Change(TenantScoped):
 
     def __str__(self) -> str:
         return f"{self.batch_id}:{self.target}:{self.target_id}"
+
+
+class CookLog(TenantScoped):
+    """해 먹은 기록. 쓴 재료는 같은 묶음의 재고 변경에 남는다."""
+
+    # 한국 날짜.
+    cooked_on = models.DateField()
+    menu = models.CharField(max_length=50)
+    note = models.CharField(max_length=200, blank=True, default="")
+    version = models.PositiveIntegerField(default=1)
+
+    def __str__(self) -> str:
+        return f"{self.cooked_on} {self.menu}"
+
+
+class Recipe(TenantScoped):
+    name = models.CharField(max_length=50)
+    servings = models.PositiveSmallIntegerField()
+    # 차례가 있는 목록. 재료는 {"name", "amount"}, 순서는 글.
+    ingredients = models.JSONField(default=list, blank=True)
+    steps = models.JSONField(default=list, blank=True)
+    version = models.PositiveIntegerField(default=1)
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class HomeInfo(TenantScoped):
+    """집마다 한 줄. 이름은 `Tenant.name` 에만 두고 여기서 읽고 쓴다."""
+
+    people = models.PositiveSmallIntegerField()
+    cannot_eat = models.JSONField(default=list, blank=True)
+    dislikes = models.JSONField(default=list, blank=True)
+    tools = models.JSONField(default=list, blank=True)
+    version = models.PositiveIntegerField(default=1)
+
+    _renamed = False
+
+    class Meta:
+        constraints = [  # noqa: RUF012
+            models.UniqueConstraint(fields=["tenant"], name="stock_homeinfo_once")
+        ]
+
+    def __str__(self) -> str:
+        return f"집 정보 {self.tenant_id}"
+
+    @property
+    def name(self) -> str:
+        return str(self.tenant.name)
+
+    @name.setter
+    def name(self, value: str) -> None:
+        self.tenant.name = value
+        self._renamed = True
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        super().save(*args, **kwargs)
+        if self._renamed:
+            Tenant.objects.filter(pk=self.tenant_id).update(name=self.name)

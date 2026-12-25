@@ -14,7 +14,7 @@ from sandcorp_kit.perm.models import RoleAssignment
 from accounts.homes import create_home
 from accounts.identity import find_or_create_user
 from config.tests.support import ALL_SCOPES, Idp, add_args, call, join, result, rpc
-from stock.models import StockItem
+from stock.models import HomeInfo, StockItem
 
 
 @pytest.mark.django_db
@@ -28,7 +28,7 @@ def test_a_logged_in_person_makes_a_home_and_owns_it(idp: Idp) -> None:
     assert "우리 집을 만들었습니다." in response.content.decode()
     membership = Membership.objects.get(user=user)
     assert membership.tenant.name == "우리 집"
-    assert membership.tenant.settings == {"people": 2}
+    assert HomeInfo.unscoped(reason="시험: 만든 집").get().people == 2
     assert [a.role.key for a in RoleAssignment.objects.filter(membership=membership)] == ["owner"]
 
 

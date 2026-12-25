@@ -7,13 +7,15 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
+from django.contrib.auth.models import User
 from django.db import connection, connections
 from django.test import Client
 
 from accounts.homes import create_home
-from config.tests.support import Idp, add_args, call, result
+from config.tests.support import Idp, add_args, at_home, call, result
+from stock import services
 from stock.batches import Draft
-from stock.models import Batch, StockItem
+from stock.models import Batch, Recipe, StockItem
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -125,3 +127,27 @@ def test_the_later_of_two_edits_of_one_version_is_refused(
     assert not first.get("isError")
     assert second["structuredContent"]["error"] == "conflict"
     assert _rows()["두부"].place == "냉장"
+
+
+def test_the_later_of_two_recipe_edits_of_one_version_is_refused(
+    token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = User.objects.get()
+    with at_home(owner) as principal:
+        services.apply_changes(principal, [services.AddRecipe("찌개", 2)])
+        recipe_id = str(Recipe.objects.get().pk)
+
+    def serve(servings: int) -> Callable[[], str]:
+        def request() -> str:
+            with at_home(owner) as principal:
+                change = services.UpdateRecipe(recipe_id, 1, servings=servings)
+                try:
+                    services.apply_changes(principal, [change])
+                except services.ChangesConflict:
+                    return "conflict"
+                return "saved"
+
+        return request
+
+    assert _overlap(monkeypatch, "change", serve(3), serve(4)) == ("saved", "conflict")
+    assert Recipe.unscoped(reason="시험: 저장된 레시피").get().servings == 3

@@ -8,11 +8,13 @@ from typing import Any
 
 import pytest
 from django.apps import apps
+from django.contrib.auth.models import User
 from django.test import Client
 from sandcorp_kit.mcp.registry import Tool, all_tools
 
 from accounts.homes import create_home
-from config.tests.support import ALL_SCOPES, Idp, call
+from config.tests.support import ALL_SCOPES, Idp, at_home, call
+from stock import records, services
 
 SUB = "subject-raw-7f3a9c"
 NO_HOME_SUB = "subject-raw-51d2be"
@@ -22,11 +24,16 @@ AVOID_FOOD = "감사금지못먹는것7q"
 FORBIDDEN = (SUB, NO_HOME_SUB, EMAIL, ARG, AVOID_FOOD)
 
 
-def _write_avoid_foods(web: Client) -> None:
-    """「못 먹는 것」을 저장하는 길이 생기면 여기서 `AVOID_FOOD` 를 웹으로 저장한다.
+def _write_avoid_foods(owner: User) -> None:
+    """웹 주체로 저장 서비스를 지나 `AVOID_FOOD` 를 저장한다.
 
     MCP 도구(`update_home`)는 등록부를 도는 호출이 저절로 지난다.
     """
+    with at_home(owner) as principal:
+        version = records.home_info(principal).version
+        change = services.UpdateHome(version=version, cannot_eat=[AVOID_FOOD])
+        services.apply_changes(principal, [change])
+        assert records.home_info(principal).cannot_eat == [AVOID_FOOD]
 
 
 def _audit_rows() -> str:
@@ -82,8 +89,9 @@ def test_registry_walk_sees_the_tools() -> None:
 @pytest.mark.parametrize("tool", all_tools(), ids=lambda tool: tool.name)
 def test_audit_of_every_tool_keeps_no_values(idp: Idp, tool: Tool) -> None:
     web = Client()
-    create_home(idp.login(web, SUB, EMAIL), "우리 집", 2)
-    _write_avoid_foods(web)
+    owner = idp.login(web, SUB, EMAIL)
+    create_home(owner, "우리 집", 2)
+    _write_avoid_foods(owner)
     without_scope = " ".join(s for s in ALL_SCOPES.split() if s != tool.scope)
     valid, wrong = _arguments(tool)
 

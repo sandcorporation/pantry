@@ -24,7 +24,7 @@ from sandcorp_kit.core.models import TenantScoped
 from sandcorp_kit.core.principal import Principal
 
 from accounts.homes import lock_home
-from stock.models import Batch, Change, StockItem
+from stock.models import Batch, Change, CookLog, HomeInfo, Recipe, StockItem
 
 type Values = dict[str, Any]
 
@@ -75,7 +75,20 @@ STOCK = Target(
         "added_at",
     ),
 )
-TARGETS = {target.key: target for target in (STOCK,)}
+COOK = Target("cook", CookLog, ("cooked_on", "menu", "note"))
+RECIPE = Target("recipe", Recipe, ("name", "servings", "ingredients", "steps"))
+
+
+@dataclass(frozen=True, slots=True)
+class _HomeTarget(Target):
+    def loaded(self, values: Values) -> Values:
+        """`name` 은 `HomeInfo` 의 칸이 아니라 `Tenant.name` 이다."""
+        columns = tuple(name for name in self.fields if name != "name")
+        return {**Target(self.key, self.model, columns).loaded(values), "name": values["name"]}
+
+
+HOME = _HomeTarget("home", HomeInfo, ("name", "people", "cannot_eat", "dislikes", "tools"))
+TARGETS = {target.key: target for target in (STOCK, COOK, RECIPE, HOME)}
 
 
 def _plain(value: object) -> object:

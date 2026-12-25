@@ -27,6 +27,7 @@ from config.tests.support import (
     result,
     web_principal,
 )
+from stock import services
 
 
 def _home_with_everything(idp: Idp, sub: str, name: str) -> tuple[User, User]:
@@ -36,6 +37,11 @@ def _home_with_everything(idp: Idp, sub: str, name: str) -> tuple[User, User]:
     result(call(idp.token(sub), "apply_changes", add_args(f"{name} 두부")))
     family = idp.login(Client(), f"{sub}-family")
     with at_home(owner) as principal:
+        records: list[services.AnyChange] = [
+            services.AddCook(menu="찌개"),
+            services.AddRecipe(name="찌개", servings=2),
+        ]
+        services.apply_changes(principal, records)
         invites.accept(web_principal(family), invites.create(principal).token)
         invites.create(principal)
         custom = Role.objects.create(tenant=tenant, key="helper", name="도우미")
@@ -72,9 +78,9 @@ def test_deleting_a_home_removes_only_its_rows(idp: Idp) -> None:
 
     assert not Tenant.objects.filter(pk=mine.pk).exists()
     assert set(_rows(mine).values()) == {0}
-    assert _rows(theirs) == kept and all(
-        kept[t] for t in ("stock.StockItem", "stock.Batch", "stock.Change", "kit_perm.Invite")
-    )
+    filled = ("StockItem", "CookLog", "Recipe", "HomeInfo", "Batch", "Change")
+    assert _rows(theirs) == kept and kept["kit_perm.Invite"]
+    assert all(kept[f"stock.{name}"] for name in filled)
     for person in (owner, family):
         assert homes.active_membership(person.pk) is None
     assert "집 만들기" in web.get("/").content.decode()

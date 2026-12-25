@@ -8,7 +8,7 @@ from django.db import transaction
 from django.http import HttpRequest
 from sandcorp_kit.audit.context import audit_context, current_audit_context
 from sandcorp_kit.audit.record import record_change
-from sandcorp_kit.core.context import current_tenant
+from sandcorp_kit.core.context import current_tenant, with_tenant
 from sandcorp_kit.core.errors import NotFound, NotPermitted
 from sandcorp_kit.core.ids import new_ulid
 from sandcorp_kit.core.models import Membership, Tenant
@@ -19,6 +19,7 @@ from sandcorp_kit.perm.models import Role, RoleAssignment
 from sandcorp_kit.perm.roles import disable_membership, role_keys
 
 from accounts.legal import record_consent
+from stock.models import HomeInfo
 
 OWNER = "owner"
 
@@ -57,9 +58,9 @@ def create_home(user: User, name: str, people: int) -> Tenant:
         lock_user(user.pk)
         if (held := active_membership(user.pk)) is not None:
             return held.tenant
-        tenant = Tenant.objects.create(
-            slug=new_ulid().lower(), name=name, settings={"people": people}
-        )
+        tenant = Tenant.objects.create(slug=new_ulid().lower(), name=name)
+        with with_tenant(tenant):
+            HomeInfo.objects.create(people=people)
         membership = Membership.objects.create(
             tenant=tenant, user=user, status=Membership.Status.ACTIVE
         )

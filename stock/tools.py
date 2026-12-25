@@ -1,4 +1,4 @@
-"""MCP 도구. 입력 모양은 명세의 `apply_changes`(변경 목록) — 지금 대상은 재고뿐이다."""
+"""MCP 도구. 입력 모양은 명세의 `apply_changes`(변경 목록) — 지금 입력 대상은 재고뿐이다."""
 
 from datetime import date
 from decimal import Decimal
@@ -9,8 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sandcorp_kit.core.clock import now
 from sandcorp_kit.mcp.registry import ToolContext, tool
 
-from stock import services
-from stock.batches import Saved
+from stock import records, services
+from stock.batches import HOME, Saved
 
 
 class Strict(BaseModel):
@@ -156,10 +156,10 @@ def _saved(saved: Saved) -> dict[str, object]:
                 "target": change.target,
                 "before": None
                 if change.before is None
-                else services.row_data(change.id, change.before),
+                else services.data_of(change.target, change.id, change.before),
                 "after": None
                 if change.after is None
-                else services.row_data(change.id, change.after),
+                else services.data_of(change.target, change.id, change.after),
             }
             for change in saved.changes
         ],
@@ -169,11 +169,13 @@ def _saved(saved: Saved) -> dict[str, object]:
 @tool(name="get_pantry", scope="pantry.read", args=GetPantryArgs, read_only=True)
 def get_pantry(context: ToolContext, args: GetPantryArgs) -> dict[str, object]:
     """집의 재고를 읽는다. `today` 는 한국 날짜다."""
+    home = None
+    if context.tenant is not None:
+        info = records.row_of(HOME, records.home_info(context.principal))
+        home = {"name": info["name"], "people": info["people"]}
     return {
         "today": localdate(now()).isoformat(),
-        "home": None
-        if context.tenant is None
-        else {"name": context.tenant.name, "people": context.tenant.settings.get("people")},
+        "home": home,
         "stock": [services.stock_row(item) for item in services.list_stock(context.principal)],
     }
 
