@@ -33,13 +33,12 @@ class HomeForm(forms.Form):
 
 
 class RecipeForm(forms.Form):
-    """레시피 고치기. 재료는 같은 이름의 칸이 줄마다 있어 뷰가 읽는다."""
+    """레시피 고치기. 재료는 같은 이름의 칸이 줄마다 있어 뷰가 읽고, 순서 줄은 `web.step_rows`."""
 
     name = forms.CharField(required=False)
     servings = forms.IntegerField(
         error_messages={"required": "1 이상 적어 주세요.", "invalid": "1 이상 적어 주세요."}
     )
-    steps = forms.CharField(required=False, strip=False)
     version = forms.IntegerField(required=False)
     request_key = forms.CharField(required=False, max_length=MAX_REQUEST_KEY)
 

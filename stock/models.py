@@ -173,7 +173,7 @@ class CookLog(TenantScoped):
 class Recipe(TenantScoped):
     name = models.CharField(max_length=50)
     servings = models.PositiveSmallIntegerField()
-    # 차례가 있는 목록. 재료는 {"name", "amount"}, 순서는 글.
+    # 차례가 있는 목록. 재료는 {"name", "amount"}, 순서는 글이거나 칸 객체(`stock/steps.py`).
     ingredients = models.JSONField(default=list, blank=True)
     steps = models.JSONField(default=list, blank=True)
     version = models.PositiveIntegerField(default=1)

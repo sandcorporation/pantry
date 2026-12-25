@@ -15,6 +15,8 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_HSTS_SECONDS = int(env.text("SECURE_HSTS_SECONDS") or "0")
+# 레시피 고치기 폼은 순서 50줄에 넣는 것 50개씩까지 칸으로 보낸다(기본값 1000).
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 6000
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -175,6 +177,8 @@ SANDCORP_KIT: dict[str, Any] = {
             "말은 별명으로 저장하지 않는다. 두 사람이 각자 AI 를 쓰면 누구인지 알 수 없기 "
             "때문이다. "
             "이미 그렇게 적힌 별명은 시키지 않으면 바꾸지 않는다. "
+            "레시피를 저장할 때는 집의 조리 도구(home 의 tools)에 맞춘다. 출처 없이 정한 시간과 "
+            "불·온도는 저장한 뒤 어림이라고 알리고, 사람이 바로잡아 주면 레시피를 고친다. "
             "도구가 하나도 없으면 Pantry 웹에서 집을 먼저 만들라고 알린다."
         ),
         "ALLOWED_ORIGINS": env.items("MCP_ALLOWED_ORIGINS"),

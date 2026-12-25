@@ -3,12 +3,13 @@
 쓰기는 `stock.services.apply_changes` 를 부른다. 규칙은 서비스가 본다."""
 
 from collections.abc import Mapping, Sequence
+from itertools import zip_longest
 from typing import Any
 from uuid import uuid4
 
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -16,13 +17,16 @@ from sandcorp_kit.core.context import current_tenant, current_tenant_or_none
 from sandcorp_kit.core.errors import Conflict, NotFound
 from sandcorp_kit.perm.check import current_principal
 
-from stock import records, services
+from stock import records, services, steps
 from stock.models import Recipe
+from web import step_rows
 from web.forms import RecipeForm
 from web.notices import SAVE_FAILED, tell
 
 EDIT_BUTTON = "edit-recipe"
 type Lines = list[tuple[str, str]]
+# 초점을 받을 (칸이나 단추, 몇 번째 줄).
+type Focus = tuple[str, int]
 
 
 def _render(
@@ -42,7 +46,12 @@ def _page(
     drawer: Mapping[str, object] | None = None,
     status: int = 200,
 ) -> HttpResponse:
-    context = {"recipe": recipe, "drawer": drawer, "request_key": uuid4().hex}
+    context = {
+        "recipe": recipe,
+        "steps": [steps.shown(step) for step in recipe.steps],
+        "drawer": drawer,
+        "request_key": uuid4().hex,
+    }
     return _render(request, "web/recipe.html", context, status)
 
 
@@ -74,17 +83,34 @@ def _lines(request: HttpRequest) -> Lines:
 
 
 def _drawer(
-    recipe_id: int, form: RecipeForm, lines: Lines, *, focus: str = ""
+    recipe_id: int,
+    form: RecipeForm,
+    lines: Lines,
+    rows: Sequence[step_rows.Row],
+    *,
+    focus: str = "",
+    ingredient: Focus = ("", 0),
+    step_faults: Sequence[str] = (),
 ) -> dict[str, object]:
     bad = form.first_error
+    in_rows = any(row.focus for row in rows)
     return {
         "body": "web/_recipe_form.html",
-        "focus_title": not bad and not focus,
+        "focus_title": not (bad or focus or ingredient[0] or in_rows),
         "title": "레시피 고치기",
+        "action": reverse("save-recipe", args=[recipe_id]),
         "close": f"{reverse('recipe', args=[recipe_id])}#{EDIT_BUTTON}",
         "form": form,
         "lines": lines,
-        "focus_line": focus,
+        "ingredient_focus": ingredient[0],
+        "ingredient_line": ingredient[1],
+        "rows": rows,
+        "new_row": step_rows.Row("__key__"),
+        "methods": steps.METHODS.values(),
+        "method_names": list(steps.METHODS),
+        "heats": steps.HEATS,
+        "focus": focus,
+        "step_faults": step_faults,
         "failure": " ".join(str(reason) for reason in form.non_field_errors()),
     }
 
@@ -94,20 +120,37 @@ def _reject(form: RecipeForm, error: Conflict | services.ChangesRejected) -> Non
         form.add_error(None, str(error))
         return
     for field, reasons in error.fields.items():
+        # 순서의 틀린 곳은 줄의 칸에 붙인다(`step_rows.mark`).
+        if "steps" in field.split("."):
+            continue
         name = field.rsplit(".", 1)[-1]
         form.add_error(name if name in form.fields else None, reasons[0])
-
-
-def _steps(text: str) -> list[str]:
-    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 def _amounts_text(lines: Sequence[tuple[str, str]]) -> str:
     return ", ".join(f"{name} {amount}".strip() for name, amount in lines) or "없음"
 
 
+def _step_text(step: steps.Stored | None) -> str:
+    """비교 화면의 순서 한 줄. 적은 칸을 줄마다."""
+    if step is None:
+        return "없음"
+    shown = steps.shown(step)
+    said = [
+        shown.heading,
+        f"넣는 것: {', '.join(shown.ingredients)}" if shown.ingredients else "",
+        shown.text,
+        f"끝낼 상태: {shown.until}" if shown.until else "",
+    ]
+    return "\n".join(line for line in said if line)
+
+
 def _clash(
-    request: HttpRequest, recipe: Recipe, data: Mapping[str, Any], lines: Lines
+    request: HttpRequest,
+    recipe: Recipe,
+    data: Mapping[str, Any],
+    lines: Lines,
+    mine_steps: Sequence[steps.Stored],
 ) -> HttpResponse:
     theirs = [(line["name"], line["amount"]) for line in recipe.ingredients]
     mine = [(name.strip(), amount.strip()) for name, amount in lines]
@@ -115,29 +158,61 @@ def _clash(
         ("이름", recipe.name, data["name"]),
         ("인분", f"{recipe.servings}인분", f"{data['servings']}인분"),
         ("재료", _amounts_text(theirs), _amounts_text(mine)),
-        ("순서", " / ".join(recipe.steps) or "없음", " / ".join(_steps(data["steps"])) or "없음"),
     ]
     differences = [pair for pair in pairs if pair[1] != pair[2]]
+    for number, (held, sent) in enumerate(zip_longest(recipe.steps, mine_steps), 1):
+        if held != sent:
+            differences.append((f"{number}번째 순서", _step_text(held), _step_text(sent)))
     if not differences:
         tell(request, "바뀐 것이 없습니다.", focus=EDIT_BUTTON)
         return redirect("recipe", recipe.pk)
     # 내가 보낸 값은 그대로 다시 싣고, 읽은 판만 지금 것으로 바꾼다.
     carried = [
         (name, value)
-        for name in ("name", "servings", "steps", "ingredient_name", "ingredient_amount")
-        for value in request.POST.getlist(name)
+        for name, values in request.POST.lists()
+        if name not in ("csrfmiddlewaretoken", "version", "request_key", "keep")
+        for value in values
     ]
     carried += [("version", str(recipe.version)), ("request_key", uuid4().hex)]
     drawer = {
         "body": "web/_stock_clash.html",
         "focus_title": True,
         "title": "다른 사람이 먼저 고쳤습니다",
+        "action": reverse("save-recipe", args=[recipe.pk]),
         "close": f"{reverse('recipe', args=[recipe.pk])}#{EDIT_BUTTON}",
         "item_name": recipe.name,
         "differences": differences,
         "carried": carried,
     }
     return _page(request, recipe, drawer, 409)
+
+
+def _as_held(sent: str, held: str) -> str:
+    """입력 칸이 지운 줄바꿈만 다르면 저장된 값이다."""
+    return held if step_rows.one_line(sent) == step_rows.one_line(held) else sent
+
+
+def _ingredients(lines: Lines, recipe: Recipe) -> list[records.Ingredient]:
+    held = [(line["name"], line["amount"]) for line in recipe.ingredients]
+    if [tuple(map(step_rows.one_line, line)) for line in lines] == [
+        tuple(map(step_rows.one_line, line)) for line in held
+    ]:
+        lines = held
+    return [records.Ingredient(*line) for line in lines]
+
+
+def _press_ingredient(post: QueryDict, lines: Lines) -> tuple[str, Focus] | None:
+    """스크립트 없이 재료 줄을 더하고 뺀다. (줄 밖의 초점, 줄의 초점)."""
+    if "add_row" in post:
+        lines.append(("", ""))
+        return "", ("name", len(lines))
+    if "del_row" not in post:
+        return None
+    number = str(post["del_row"])
+    lines[:] = [line for index, line in enumerate(lines, 1) if str(index) != number]
+    if not lines or not number.isdecimal():
+        return "add_row", ("", 0)
+    return "", ("del", min(int(number[:4]), len(lines)))
 
 
 @require_http_methods(["GET", "POST"])
@@ -154,54 +229,61 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
         initial = {
             "name": recipe.name,
             "servings": recipe.servings,
-            "steps": "\n".join(recipe.steps),
             "version": recipe.version,
             "request_key": uuid4().hex,
         }
         lines = [(line["name"], line["amount"]) for line in recipe.ingredients]
-        return _page(request, recipe, _drawer(recipe.pk, RecipeForm(initial=initial), lines))
+        rows = step_rows.from_steps(recipe.steps)
+        return _page(request, recipe, _drawer(recipe.pk, RecipeForm(initial=initial), lines, rows))
 
     if request.POST.get("keep") == "theirs":
         tell(request, "가족이 고친 값을 그대로 뒀습니다.", focus=EDIT_BUTTON)
         return redirect("recipe", recipe.pk)
     lines = _lines(request)
-    # 스크립트 없이 재료 줄을 더하고 뺀다. 저장하지 않는다.
-    if "add_row" in request.POST or "del_row" in request.POST:
-        focus = ""
-        if "add_row" in request.POST:
-            lines.append(("", ""))
-            focus = str(len(lines))
-        else:
-            index = request.POST["del_row"]
-            lines = [line for number, line in enumerate(lines, 1) if str(number) != index]
+    rows, sent = step_rows.read(request.POST, recipe.steps)
+    # 스크립트 없이 줄을 더하고 빼고 옮긴다. 저장하지 않는다.
+    pressed = _press_ingredient(request.POST, lines)
+    if pressed is None and (focus := step_rows.press(request.POST, rows)) is not None:
+        pressed = focus, ("", 0)
+    if pressed is not None:
         form = RecipeForm(initial=request.POST.dict())
-        return _page(request, recipe, _drawer(recipe.pk, form, lines, focus=focus))
+        drawer = _drawer(recipe.pk, form, lines, rows, focus=pressed[0], ingredient=pressed[1])
+        return _page(request, recipe, drawer)
 
+    # 저장할 순서. 손대지 않은 순서는 지금 검사에 걸리는 옛 값이 있어도 그대로 보낸다.
+    kept: Sequence[object] | None = sent
+    mine: Sequence[steps.Stored] = recipe.steps
+    faults: list[steps.Fault] = []
+    if sent is not None and sent != list(recipe.steps):
+        checked = steps.check(sent, by_ai=False)
+        mine, faults = checked.steps, checked.faults
+        kept = sent if faults else mine
     form = RecipeForm(request.POST)
     status = 400
     if form.is_valid():
         data = form.cleaned_data
+        # 요청 키는 변경의 내용을 견주므로, 저장한 뒤 다시 보내도 같은 변경이어야 한다.
+        # 두 칸이 다 빈 줄은 뺀다.
+        filled = [(name.strip(), amount.strip()) for name, amount in lines]
         change = records.UpdateRecipe(
             str(recipe.pk),
             data["version"] or 0,
-            name=data["name"],
+            name=_as_held(data["name"], recipe.name),
             servings=data["servings"],
-            # 두 칸이 다 빈 줄은 뺀다.
-            ingredients=[
-                records.Ingredient(name, amount)
-                for name, amount in lines
-                if name.strip() or amount.strip()
-            ],
-            steps=_steps(data["steps"]),
+            ingredients=_ingredients([line for line in filled if any(line)], recipe),
+            steps=kept,
         )
         try:
             saved = services.apply_changes(principal, [change], request_key=data["request_key"])
         except services.ChangesConflict as error:
             if any(problem.field == "version" for problem in error.problems):
-                recipe = records.get_recipe(principal, recipe_id)
-                return _clash(request, recipe, data, lines)
-            _reject(form, error)
-            status = 409
+                # 틀린 칸이 있으면 그것부터 고친다. 다시 저장할 때 견준다.
+                if not faults:
+                    recipe = records.get_recipe(principal, recipe_id)
+                    return _clash(request, recipe, data, lines, mine)
+            else:
+                _reject(form, error)
+                status = 409
         except services.ChangesRejected as error:
             if any(problem.field == "id" for problem in error.problems):
                 return _gone(request)
@@ -225,7 +307,9 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
                     focus=EDIT_BUTTON,
                 )
             return redirect("recipe", recipe.pk)
-    return _page(request, recipe, _drawer(recipe.pk, form, lines), status)
+    rest = step_rows.mark(rows, faults, focus=not form.first_error)
+    drawer = _drawer(recipe.pk, form, lines, rows, step_faults=rest)
+    return _page(request, recipe, drawer, status)
 
 
 @require_POST

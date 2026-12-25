@@ -1,0 +1,77 @@
+<div class="sc-panel pt-card" data-card role="group" aria-labelledby="h-s-{{ row.key }}">
+  <input type="hidden" name="step" value="{{ row.key }}">
+  <div class="pt-card-head">
+    <span class="pt-card-no" id="h-s-{{ row.key }}">순서 </span>
+    <button class="sc-icon-btn pt-touch" name="up_step" value="{{ row.key }}" data-up aria-label="순서 위로"{% if row.focus == 'up' %} autofocus{% endif %}>{% include "web/_icon.html" with name="up" size=18 %}</button>
+    <button class="sc-icon-btn pt-touch" name="down_step" value="{{ row.key }}" data-down aria-label="순서 아래로"{% if row.focus == 'down' %} autofocus{% endif %}>{% include "web/_icon.html" with name="down" size=18 %}</button>
+    <button class="sc-icon-btn pt-touch" name="del_step" value="{{ row.key }}" data-del-card aria-label="순서 빼기"{% if row.focus == 'del' %} autofocus{% endif %}>{% include "web/_icon.html" with name="close" size=18 %}</button>
+  </div>
+  <div class="pt-card-body">
+    <div class="pt-cookrow">
+      <div class="sc-field">
+        <label class="sc-field-label" for="f-s-{{ row.key }}-method">조리법</label>
+        <select class="sc-select pt-method" id="f-s-{{ row.key }}-method" name="s-{{ row.key }}-method"{% if row.errors.method %} aria-invalid="true" aria-describedby="e-s-{{ row.key }}-method"{% endif %}{% if row.focus == 'method' %} autofocus{% endif %}>
+          <option value="">선택 안 함</option>
+          {% for method in drawer.methods %}<option data-level="{{ method.level }}"{% if method.name == row.method %} selected{% endif %}>{{ method.name }}</option>{% endfor %}
+          {% if row.method and row.method not in drawer.method_names %}<option selected>{{ row.method }}</option>{% endif %}
+        </select>
+        {% if row.errors.method %}<span class="sc-field-error" id="e-s-{{ row.key }}-method" role="alert">{{ row.errors.method.0 }}</span>{% endif %}
+      </div>
+      <div class="sc-field pt-level-heat{% if row.errors.heat %} is-wrong{% endif %}">
+        <label class="sc-field-label" for="f-s-{{ row.key }}-heat">불</label>
+        <select class="sc-select" id="f-s-{{ row.key }}-heat" name="s-{{ row.key }}-heat"{% if row.errors.heat %} aria-invalid="true" aria-describedby="e-s-{{ row.key }}-heat"{% endif %}{% if row.focus == 'heat' %} autofocus{% endif %}>
+          <option value="">선택 안 함</option>
+          {% for heat in drawer.heats %}<option{% if heat == row.heat %} selected{% endif %}>{{ heat }}</option>{% endfor %}
+          {% if row.heat and row.heat not in drawer.heats %}<option selected>{{ row.heat }}</option>{% endif %}
+        </select>
+        {% if row.errors.heat %}<span class="sc-field-error" id="e-s-{{ row.key }}-heat" role="alert">{{ row.errors.heat.0 }}</span>{% endif %}
+      </div>
+      <div class="sc-field pt-level-celsius{% if row.errors.celsius %} is-wrong{% endif %}">
+        <label class="sc-field-label" for="f-s-{{ row.key }}-celsius">온도(℃)</label>
+        <input class="sc-input" id="f-s-{{ row.key }}-celsius" name="s-{{ row.key }}-celsius" value="{{ row.celsius }}" placeholder=" " inputmode="numeric" autocomplete="off"{% if row.errors.celsius %} aria-invalid="true" aria-describedby="e-s-{{ row.key }}-celsius"{% endif %}{% if row.focus == 'celsius' %} autofocus{% endif %}>
+        {% if row.errors.celsius %}<span class="sc-field-error" id="e-s-{{ row.key }}-celsius" role="alert">{{ row.errors.celsius.0 }}</span>{% endif %}
+      </div>
+      <div class="sc-field pt-level-watts{% if row.errors.watts %} is-wrong{% endif %}">
+        <label class="sc-field-label" for="f-s-{{ row.key }}-watts">전력(W)</label>
+        <input class="sc-input" id="f-s-{{ row.key }}-watts" name="s-{{ row.key }}-watts" value="{{ row.watts }}" placeholder=" " inputmode="numeric" autocomplete="off"{% if row.errors.watts %} aria-invalid="true" aria-describedby="e-s-{{ row.key }}-watts"{% endif %}{% if row.focus == 'watts' %} autofocus{% endif %}>
+        {% if row.errors.watts %}<span class="sc-field-error" id="e-s-{{ row.key }}-watts" role="alert">{{ row.errors.watts.0 }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="pt-cookrow pt-times">
+      <div class="sc-field" role="group" aria-labelledby="l-s-{{ row.key }}-seconds">
+        <span class="sc-field-label" id="l-s-{{ row.key }}-seconds">시간</span>
+        <div class="pt-time">
+          <input class="sc-input" name="s-{{ row.key }}-minutes" value="{{ row.minutes }}" inputmode="numeric" autocomplete="off" aria-label="시간 분"{% if row.errors.seconds %} aria-invalid="true" aria-describedby="e-s-{{ row.key }}-seconds"{% endif %}{% if row.focus == 'seconds' %} autofocus{% endif %}><span>분</span>
+          <input class="sc-input" name="s-{{ row.key }}-seconds" value="{{ row.seconds }}" inputmode="numeric" autocomplete="off" aria-label="시간 초"{% if row.errors.seconds %} aria-invalid="true" aria-describedby="e-s-{{ row.key }}-seconds"{% endif %}><span>초</span>
+        </div>
+        {% if row.errors.seconds %}<span class="sc-field-error" id="e-s-{{ row.key }}-seconds" role="alert">{{ row.errors.seconds.0 }}</span>{% endif %}
+      </div>
+      <div class="sc-field" role="group" aria-labelledby="l-s-{{ row.key }}-seconds_to">
+        <span class="sc-field-label" id="l-s-{{ row.key }}-seconds_to">끝 시간</span>
+        <div class="pt-time">
+          <input class="sc-input" name="s-{{ row.key }}-to_minutes" value="{{ row.to_minutes }}" inputmode="numeric" autocomplete="off" aria-label="끝 시간 분"{% if row.errors.seconds_to %} aria-invalid="true" aria-describedby="e-s-{{ row.key }}-seconds_to"{% endif %}{% if row.focus == 'seconds_to' %} autofocus{% endif %}><span>분</span>
+          <input class="sc-input" name="s-{{ row.key }}-to_seconds" value="{{ row.to_seconds }}" inputmode="numeric" autocomplete="off" aria-label="끝 시간 초"{% if row.errors.seconds_to %} aria-invalid="true" aria-describedby="e-s-{{ row.key }}-seconds_to"{% endif %}><span>초</span>
+        </div>
+        {% if row.errors.seconds_to %}<span class="sc-field-error" id="e-s-{{ row.key }}-seconds_to" role="alert">{{ row.errors.seconds_to.0 }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="sc-field" role="group" aria-labelledby="l-s-{{ row.key }}-in">
+      <span class="sc-field-label" id="l-s-{{ row.key }}-in">넣는 것</span>
+      <div class="pt-ingrs" data-in-rows>{% for name, amount in row.lines %}{% if forloop.counter == row.line %}{% include "web/_recipe_step_line.html" with key=row.key number=forloop.counter on=row.focus wrong=row.errors.ingredients %}{% else %}{% include "web/_recipe_step_line.html" with key=row.key number=forloop.counter on="" wrong="" %}{% endif %}{% endfor %}</div>
+      <button class="sc-btn sc-btn--secondary sc-btn--sm pt-start" name="add_in" value="{{ row.key }}" data-add-in{% if row.focus == 'add_in' %} autofocus{% endif %}>넣는 것 더하기</button>
+      {% if row.errors.ingredients %}<span class="sc-field-error" id="e-s-{{ row.key }}-ingredients" role="alert">{{ row.errors.ingredients.0 }}</span>{% endif %}
+    </div>
+    <div class="sc-field">
+      <label class="sc-field-label" for="f-s-{{ row.key }}-text">할 일</label>
+      <textarea class="sc-input" id="f-s-{{ row.key }}-text" name="s-{{ row.key }}-text" rows="3"{% if row.errors.text %} aria-invalid="true" aria-describedby="e-s-{{ row.key }}-text"{% endif %}{% if row.focus == 'text' %} autofocus{% endif %}>
+{{ row.text }}</textarea>
+      {% if row.errors.text %}<span class="sc-field-error" id="e-s-{{ row.key }}-text" role="alert">{{ row.errors.text.0 }}</span>{% endif %}
+    </div>
+    <div class="sc-field">
+      <label class="sc-field-label" for="f-s-{{ row.key }}-until">끝낼 상태</label>
+      <textarea class="sc-input" id="f-s-{{ row.key }}-until" name="s-{{ row.key }}-until" rows="2"{% if row.errors.until %} aria-invalid="true" aria-describedby="e-s-{{ row.key }}-until"{% endif %}{% if row.focus == 'until' %} autofocus{% endif %}>
+{{ row.until }}</textarea>
+      {% if row.errors.until %}<span class="sc-field-error" id="e-s-{{ row.key }}-until" role="alert">{{ row.errors.until.0 }}</span>{% endif %}
+    </div>
+  </div>
+</div>

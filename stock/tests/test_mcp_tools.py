@@ -58,6 +58,9 @@ VALID: dict[str, dict[str, object]] = {
 }
 
 
+WASH = {"method": "손질", "text": "씻는다", "ingredients": [{"name": "쌀"}]}
+
+
 @pytest.fixture
 def owner(idp: Idp) -> User:
     return open_home(idp, "owner", "우리 집", OWNER_EMAIL)[0]
@@ -235,7 +238,13 @@ def test_get_pantry_gives_everything_at_once(token: str) -> None:
         _add("cook", menu="김치찌개", note="맛있었다"),
         _add("cook", menu="오래전", cooked_on=(today - timedelta(days=31)).isoformat()),
         _add("cook", menu="한 달 전", cooked_on=(today - timedelta(days=30)).isoformat()),
-        _add("recipe", name="죽", servings=2, ingredients=[{"name": "쌀", "amount": "1컵"}]),
+        _add(
+            "recipe",
+            name="죽",
+            servings=2,
+            ingredients=[{"name": "쌀", "amount": "1컵"}],
+            steps=[WASH],
+        ),
     )
     _apply(token, {"op": "use", "target": "stock", "name": "두부", "count": 1})
 
@@ -430,7 +439,7 @@ def test_every_kind_of_row_is_updated_and_removed(token: str) -> None:
         token,
         _add("shopping", name="파", amount=_count(1, "단")),
         _add("cook", menu="죽"),
-        _add("recipe", name="죽", servings=1, steps=["끓인다"]),
+        _add("recipe", name="죽", servings=1, ingredients=[{"name": "쌀"}], steps=[WASH]),
     )
     rows = {change["target"]: change["after"] for change in added["changes"]}
 
@@ -438,14 +447,14 @@ def test_every_kind_of_row_is_updated_and_removed(token: str) -> None:
         token,
         _on("update", "shopping", rows["shopping"], amount=_count(2, "단")),
         _on("update", "cook", rows["cook"], note="좋다"),
-        _on("update", "recipe", rows["recipe"], ingredients=[{"name": "쌀"}]),
+        _on("update", "recipe", rows["recipe"], ingredients=[{"name": "쌀", "amount": "1컵"}]),
     )
     rows = {change["target"]: change["after"] for change in updated["changes"]}
 
     assert rows["shopping"]["amount"]["count"] == 2
     assert (rows["cook"]["menu"], rows["cook"]["note"]) == ("죽", "좋다")
-    assert rows["recipe"]["ingredients"] == [{"name": "쌀", "amount": ""}]
-    assert rows["recipe"]["steps"] == ["끓인다"]
+    assert rows["recipe"]["ingredients"] == [{"name": "쌀", "amount": "1컵"}]
+    assert rows["recipe"]["steps"] == [{**WASH, "ingredients": [{"name": "쌀", "amount": ""}]}]
     _apply(token, *(_on("remove", target, row) for target, row in rows.items()))
     seen = _pantry(token)
     assert seen["shopping"] == seen["cooked"] == seen["recipes"] == []

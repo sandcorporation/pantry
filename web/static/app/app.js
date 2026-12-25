@@ -70,6 +70,56 @@
     });
   }
 
+  // 레시피 순서 줄과 넣는 것의 더하기·빼기·차례 바꾸기 — 스크립트가 없으면 같은 단추가 폼을 보낸다.
+  var cards = $("[data-cards]");
+  if (cards) {
+    var recipe = cards.closest("form");
+    var made = 0;
+    var newKey = function () {
+      var key;
+      do { key = "n" + (made += 1); } while (recipe.querySelector('[name="step"][value="' + key + '"]'));
+      return key;
+    };
+    var build = function (template, key) {
+      var holder = document.createElement("div");
+      holder.innerHTML = $(template).innerHTML.split("__key__").join(key);
+      return holder.firstElementChild;
+    };
+    // 뺀 자리 다음에 할 일: 이웃 줄의 빼기, 없으면 더하기.
+    var drop = function (row, del, add) {
+      var next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      (next ? next.querySelector(del) : add).focus();
+    };
+    recipe.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-add-card], [data-del-card], [data-up], [data-down], [data-add-in], [data-del-in]");
+      if (!button) return;
+      event.preventDefault();
+      var card = button.closest("[data-card]");
+      if (button.matches("[data-add-card]")) {
+        var added = cards.appendChild(build("[data-card-template]", newKey()));
+        added.querySelector("select").focus();
+      } else if (button.matches("[data-del-card]")) {
+        drop(card, "[data-del-card]", $("[data-add-card]"));
+      } else if (button.matches("[data-add-in]")) {
+        var key = card.querySelector('[name="step"]').value;
+        var line = card.querySelector("[data-in-rows]").appendChild(build("[data-in-template]", key));
+        line.querySelector("input").focus();
+      } else if (button.matches("[data-del-in]")) {
+        drop(button.closest("[data-in-row]"), "[data-del-in]", card.querySelector("[data-add-in]"));
+      } else {
+        var up = button.matches("[data-up]");
+        var other = up ? card.previousElementSibling : card.nextElementSibling;
+        if (other) {
+          cards.insertBefore(card, up ? other : other.nextElementSibling);
+          var place = Array.prototype.indexOf.call(cards.children, card) + 1;
+          $("[data-moved]").textContent = place + "번째 순서로 옮겼습니다.";
+        }
+        button.focus();
+      }
+    });
+  }
+
   // 이름 찾기
   var search = $("#search");
   if (search) {

@@ -15,15 +15,12 @@ from sandcorp_kit.core.models import TenantScoped
 from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.perm.check import require
 
+from stock import steps as recipe_steps
 from stock.batches import COOK, HOME, RECIPE, STOCK, Draft, Target, Values
 from stock.models import CookLog, HomeInfo, Recipe
+from stock.steps import MAX_INGREDIENT_AMOUNT, MAX_ITEMS, MAX_NAME
 
-MAX_NAME = 50
 MAX_NOTE = 200
-MAX_INGREDIENT_AMOUNT = 30
-MAX_STEP = 500
-# 재료·순서·집 정보 목록의 줄 수.
-MAX_ITEMS = 50
 MAX_PEOPLE = 99
 HOME_LISTS = ("cannot_eat", "dislikes", "tools")
 MOVED = "다른 사람이 먼저 고쳤습니다."
@@ -105,7 +102,10 @@ class AddRecipe:
     name: str
     servings: int
     ingredients: Sequence[Ingredient] = ()
-    steps: Sequence[str] = ()
+    # 줄마다 글이거나 `stock.steps.FIELDS` 칸의 객체.
+    steps: Sequence[object] = ()
+    # AI 의 저장. 조리법의 필수 칸과 재료 대조를 본다.
+    by_ai: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +117,8 @@ class UpdateRecipe:
     name: str | None = None
     servings: int | None = None
     ingredients: Sequence[Ingredient] | None = None
-    steps: Sequence[str] | None = None
+    steps: Sequence[object] | None = None
+    by_ai: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -385,7 +386,8 @@ def _cook_values(change: AddCook | UpdateCook) -> Values:
     return values
 
 
-def _recipe_values(change: AddRecipe | UpdateRecipe) -> Values:
+def _recipe_values(change: AddRecipe | UpdateRecipe, held: Recipe | None = None) -> Values:
+    """`held` 는 고치는 레시피의 지금 값이다(집을 잠근 뒤 읽은 것)."""
     wrong: dict[str, str] = {}
     values: Values = {}
     if change.name is not None:
@@ -394,8 +396,22 @@ def _recipe_values(change: AddRecipe | UpdateRecipe) -> Values:
         values["servings"] = _number(change.servings, "servings", wrong)
     if change.ingredients is not None:
         values["ingredients"] = _ingredients(change.ingredients, wrong)
-    if change.steps is not None:
-        values["steps"] = _lines(change.steps, "steps", MAX_STEP, wrong)
+    faults: list[recipe_steps.Fault] = []
+    # 사람이 저장된 순서를 그대로 다시 보내면 지금 검사에 걸리는 옛 값도 그대로 둔다.
+    unchanged = not change.by_ai and held is not None and change.steps == held.steps
+    if change.steps is not None and not unchanged:
+        checked = recipe_steps.check(change.steps, by_ai=change.by_ai)
+        values["steps"] = checked.steps
+        faults += checked.faults
+    if change.by_ai and (change.steps is not None or change.ingredients is not None):
+        # 보내지 않은 쪽은 저장된 값과 견준다.
+        lines = values.get("ingredients", held.ingredients if held else [])
+        sent = change.steps if change.steps is not None else held.steps if held else []
+        faults += recipe_steps.mismatch(
+            [line["name"] for line in lines], sent, steps_sent=change.steps is not None
+        )
+    for key, reason in recipe_steps.reasons(faults).items():
+        wrong[key] = f"{wrong[key]} {reason}" if key in wrong else reason
     if wrong:
         raise Wrong(wrong)
     return values
@@ -439,7 +455,7 @@ def apply(draft: Draft, change: RecordChange) -> None:
             draft.create(RECIPE, Recipe(**_recipe_values(change)))
         case UpdateRecipe():
             recipe = find_row(draft, RECIPE, Recipe, change.item_id, change.version)
-            _save(draft, RECIPE, recipe, _recipe_values(change))
+            _save(draft, RECIPE, recipe, _recipe_values(change, recipe))
         case RemoveRecipe():
             draft.delete(RECIPE, find_row(draft, RECIPE, Recipe, change.item_id, change.version))
         case UpdateHome():
