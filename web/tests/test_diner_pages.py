@@ -98,6 +98,7 @@ def test_the_family_adds_edits_and_removes_a_diner_one_at_a_time() -> None:
 
     form = opened(kin, NEW)
     assert set(form) == {"request_key", "nickname", "cannot_eat", "dislikes"}
+    assert "「나」나 실명 대신 부르는 별명을 적어 주세요" in page(kin.get(NEW))
     shown = followed(kin, added(kin, " 콩이 ", "땅콩", "가지, 오이, 가지"))
 
     assert "콩이를 더했습니다." in shown and 'action="/undo/' in shown
