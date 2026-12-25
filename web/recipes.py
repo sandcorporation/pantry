@@ -187,6 +187,20 @@ def _clash(
     return _page(request, recipe, drawer, 409)
 
 
+def _as_held(sent: str, held: str) -> str:
+    """입력 칸이 지운 줄바꿈만 다르면 저장된 값이다."""
+    return held if step_rows.one_line(sent) == step_rows.one_line(held) else sent
+
+
+def _ingredients(lines: Lines, recipe: Recipe) -> list[records.Ingredient]:
+    held = [(line["name"], line["amount"]) for line in recipe.ingredients]
+    if [tuple(map(step_rows.one_line, line)) for line in lines] == [
+        tuple(map(step_rows.one_line, line)) for line in held
+    ]:
+        lines = held
+    return [records.Ingredient(*line) for line in lines]
+
+
 def _press_ingredient(post: QueryDict, lines: Lines) -> tuple[str, Focus] | None:
     """스크립트 없이 재료 줄을 더하고 뺀다. (줄 밖의 초점, 줄의 초점)."""
     if "add_row" in post:
@@ -236,26 +250,28 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
         drawer = _drawer(recipe.pk, form, lines, rows, focus=pressed[0], ingredient=pressed[1])
         return _page(request, recipe, drawer)
 
-    checked = None if sent is None else steps.check(sent, by_ai=False)
-    faults = checked.faults if checked else []
+    # 저장할 순서. 손대지 않은 순서는 지금 검사에 걸리는 옛 값이 있어도 그대로 보낸다.
+    kept: Sequence[object] | None = sent
+    mine: Sequence[steps.Stored] = recipe.steps
+    faults: list[steps.Fault] = []
+    if sent is not None and sent != list(recipe.steps):
+        checked = steps.check(sent, by_ai=False)
+        mine, faults = checked.steps, checked.faults
+        kept = sent if faults else mine
     form = RecipeForm(request.POST)
     status = 400
     if form.is_valid():
         data = form.cleaned_data
-        # 두 칸이 다 빈 줄은 뺀다. 손대지 않은 이름과 재료는 보내지 않아 저장된 값이 남는다.
-        filled = [(name, amount) for name, amount in lines if name.strip() or amount.strip()]
-        held = [(line["name"], line["amount"]) for line in recipe.ingredients]
-        same = [tuple(map(step_rows.one_line, line)) for line in filled] == [
-            tuple(map(step_rows.one_line, line)) for line in held
-        ]
-        kept_name = step_rows.one_line(data["name"]) == step_rows.one_line(recipe.name)
+        # 요청 키는 변경의 내용을 견주므로, 저장한 뒤 다시 보내도 같은 변경이어야 한다.
+        # 두 칸이 다 빈 줄은 뺀다.
+        filled = [(name.strip(), amount.strip()) for name, amount in lines]
         change = records.UpdateRecipe(
             str(recipe.pk),
             data["version"] or 0,
-            name=None if kept_name else data["name"],
+            name=_as_held(data["name"], recipe.name),
             servings=data["servings"],
-            ingredients=None if same else [records.Ingredient(*line) for line in filled],
-            steps=sent,
+            ingredients=_ingredients([line for line in filled if any(line)], recipe),
+            steps=kept,
         )
         try:
             saved = services.apply_changes(principal, [change], request_key=data["request_key"])
@@ -264,7 +280,6 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
                 # 틀린 칸이 있으면 그것부터 고친다. 다시 저장할 때 견준다.
                 if not faults:
                     recipe = records.get_recipe(principal, recipe_id)
-                    mine = recipe.steps if checked is None else checked.steps
                     return _clash(request, recipe, data, lines, mine)
             else:
                 _reject(form, error)

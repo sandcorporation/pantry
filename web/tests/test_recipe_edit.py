@@ -175,8 +175,10 @@ def test_saving_the_opened_form_as_it_is_changes_nothing() -> None:
         records.Ingredient("물", " 한 컵  반"),
     )
     before, made = held(user, number), batches(user)
+    form = open_form(web, number)
+    assert form.action == f"/recipes/{number}/save/"
 
-    after = open_form(web, number).submit(web)
+    after = form.submit(web)
 
     assert after.status_code == 302
     assert "바뀐 것이 없습니다." in page(web.get(after["Location"]))
@@ -599,3 +601,32 @@ def test_a_change_saved_on_the_web_is_shown_and_undone() -> None:
     assert "순서 고침" in batch_html(page(web.get(LOG)), int(undo.split("/")[2]))
     web.post(undo, {"next": LOG})
     assert held(user, number).steps == [cook("조린다", method="조리기", heat="중불")]
+
+
+def test_pressing_save_twice_saves_once() -> None:
+    web, user = signed_in()
+    number = add(user, ["썬다.", cook("조린다", method="조리기")], *fill("간장"))
+    form = open_form(web, number)
+    form.put("request_key", "once")
+    form.put("name", " 새 이름 ")
+    form.put("ingredient_amount", " 2 ")
+    form.put(form.step(1, "minutes"), "02")
+    form = press(web, form, add_step="1")
+    made = batches(user)
+
+    for _ in range(2):
+        after = form.submit(web)
+        assert after.status_code == 302
+        assert "새 이름 레시피를 고쳤습니다." in page(web.get(after["Location"]))
+    assert (batches(user), held(user, number).version) == (made + 1, 2)
+
+
+def test_pressing_save_twice_on_the_old_form_saves_once() -> None:
+    web, user = signed_in()
+    number = add(user, ["썬다.", "조린다."], *fill("간장"))
+    made = batches(user)
+
+    for _ in range(2):
+        form = old_form(steps="썬다.\r\n끓인다.", request_key="once")
+        assert web.post(f"/recipes/{number}/edit/", form).status_code == 302
+    assert (batches(user), held(user, number).version) == (made + 1, 2)

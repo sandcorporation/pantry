@@ -397,7 +397,9 @@ def _recipe_values(change: AddRecipe | UpdateRecipe, held: Recipe | None = None)
     if change.ingredients is not None:
         values["ingredients"] = _ingredients(change.ingredients, wrong)
     faults: list[recipe_steps.Fault] = []
-    if change.steps is not None:
+    # 사람이 저장된 순서를 그대로 다시 보내면 지금 검사에 걸리는 옛 값도 그대로 둔다.
+    unchanged = not change.by_ai and held is not None and change.steps == held.steps
+    if change.steps is not None and not unchanged:
         checked = recipe_steps.check(change.steps, by_ai=change.by_ai)
         values["steps"] = checked.steps
         faults += checked.faults

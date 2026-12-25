@@ -156,9 +156,9 @@ def _posted(post: QueryDict) -> list[Row]:
 
 
 def read(post: QueryDict, stored: Sequence[steps.Stored]) -> tuple[list[Row], list[object] | None]:
-    """보낸 폼의 순서 줄과 저장할 순서. 저장할 것이 None 이면 순서를 건드리지 않는다.
+    """보낸 폼의 순서 줄과 보낸 순서. 배포 전에 연 폼은 순서를 `steps` 글 하나로 보낸다.
 
-    배포 전에 연 폼은 순서를 `steps` 글 하나로 보낸다. 둘 다 없는 요청도 순서를 바꾸지 않는다."""
+    둘 다 없는 요청은 순서가 None 이라 바꾸지 않는다."""
     if MARK in post:
         rows = _posted(post)
         seen = [(step, _seen(from_step(step, ""))) for step in stored]
@@ -171,13 +171,13 @@ def read(post: QueryDict, stored: Sequence[steps.Stored]) -> tuple[list[Row], li
         text = str(post["steps"])
         texts = [step for step in stored if isinstance(step, str)]
         if len(texts) == len(stored) and _text(text) == _text("\n".join(texts)):
-            return from_steps(stored), None
+            return from_steps(stored), list(stored)
         lines = [line.strip() for line in text.splitlines() if line.strip()]
         rows = [Row(str(number), text=line) for number, line in enumerate(lines, 1)]
         sent = [row.sent() for row in rows]
     else:
         return from_steps(stored), None
-    return rows, None if sent == list(stored) else sent
+    return rows, sent
 
 
 def _new_key(rows: Sequence[Row]) -> str:
