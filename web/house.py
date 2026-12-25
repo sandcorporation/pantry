@@ -144,7 +144,7 @@ def _info_drawer(
 
 
 def _clash(request: HttpRequest, form: HomeInfoForm) -> HttpResponse:
-    """먼저 바뀐 지금 값과 내 값을 나란히 보이고 고르게 한다."""
+    """먼저 바뀐 지금 값과 내 값을 나란히 보이고 고르게 한다. 집주인만 고치니 「가족」이 아니다."""
     info = records.home_info(current_principal(request))
     mine: Mapping[str, list[str]] = {name: list(dict.fromkeys(form.items(name))) for name in LISTS}
     pairs = [
@@ -163,8 +163,9 @@ def _clash(request: HttpRequest, form: HomeInfoForm) -> HttpResponse:
     carried = [(name, request.POST.get(name, "")) for name in ("name", "people", *LISTS)]
     carried.append(("version", str(info.version)))
     drawer = {
-        "title": "다른 사람이 먼저 고쳤습니다",
+        "title": "먼저 바뀐 내용이 있습니다",
         "body": "web/_stock_clash.html",
+        "theirs": "지금",
         "close": f"/house/#{EDIT_BUTTON}",
         "focus_title": True,
         "item_name": info.name,
@@ -182,7 +183,7 @@ def edit(request: HttpRequest) -> HttpResponse:
         require(principal, "pantry.manage")
         return _info_drawer(request, _info_form(request))
     if request.POST.get("keep") == "theirs":
-        tell(request, "가족이 고친 값을 그대로 뒀습니다.", focus=EDIT_BUTTON)
+        tell(request, "지금 값을 그대로 뒀습니다.", focus=EDIT_BUTTON)
         return redirect("house")
     form = HomeInfoForm(request.POST)
     if not form.is_valid():

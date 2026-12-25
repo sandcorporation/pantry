@@ -313,9 +313,11 @@ def test_home_info_changed_first_shows_both_values_and_keeps_mine() -> None:
     asked = page(refused)
 
     assert refused.status_code == 409
-    assert "다른 사람이 먼저 고쳤습니다" in asked
-    assert "<dt>인원</dt><dd>가족: 4명</dd><dd>나: 5명</dd>" in asked
-    assert "<dt>못 먹는 것</dt><dd>가족: 없음</dd><dd>나: 새우</dd>" in asked
+    assert "먼저 바뀐 내용이 있습니다" in asked
+    assert "<dt>인원</dt><dd>지금: 4명</dd><dd>나: 5명</dd>" in asked
+    assert "<dt>못 먹는 것</dt><dd>지금: 없음</dd><dd>나: 새우</dd>" in asked
+    assert 'value="theirs">지금 값 그대로 두기</button>' in asked
+    assert "다른 사람" not in asked and "가족:" not in asked and "가족 값" not in asked
     assert "<dt>집 이름</dt>" not in asked
     assert info(owner).people == 4
 
@@ -337,7 +339,7 @@ def test_home_info_changed_first_may_be_left_as_it_is() -> None:
 
     left = page(boss.post("/house/edit/", edit_fields(people="5", keep="theirs"), follow=True))
 
-    assert "가족이 고친 값을 그대로 뒀습니다." in left
+    assert "지금 값을 그대로 뒀습니다." in left
     assert (info(owner).people, info(owner).cannot_eat) == (4, [])
 
 
