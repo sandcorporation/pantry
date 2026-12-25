@@ -91,6 +91,17 @@ def test_adding_a_name_again_replaces_the_amount_of_its_line(me: Principal) -> N
     assert _batches() == before and _list(me)["두부"] == row
 
 
+def test_adding_only_a_new_line_leaves_the_line_of_that_name(me: Principal) -> None:
+    services.apply_changes(me, [services.AddShopping("두부", amount="count", count=Decimal(2))])
+
+    with pytest.raises(services.ChangesConflict) as refused:
+        services.apply_changes(me, [services.AddShopping("두부", food=False, only_new=True)])
+
+    assert [problem.field for problem in refused.value.problems] == ["name"]
+    assert _list(me)["두부"]["food"] is True
+    assert _list(me)["두부"]["amount"]["count"] == 2
+
+
 def test_a_line_is_edited_and_removed_but_never_onto_another_name(me: Principal) -> None:
     _add(me, "두부")
     _add(me, "우유", place="냉장", keep_days=7)

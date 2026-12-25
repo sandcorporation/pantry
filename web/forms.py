@@ -50,3 +50,33 @@ class StockForm(forms.Form):
     def first_error(self) -> str:
         """초점을 줄 칸."""
         return next((name for name in self.fields if name in self.errors), "")
+
+
+class ShoppingForm(forms.Form):
+    """장보기 줄 고치기. `non` 은 「식재료 아님」."""
+
+    name = forms.CharField(required=False, max_length=MAX_NAME)
+    non = forms.BooleanField(required=False)
+    amt = forms.CharField()
+    count = forms.DecimalField(required=False, error_messages={"invalid": COUNT_MISSING})
+    unit = forms.CharField(required=False, max_length=MAX_UNIT)
+    place = forms.CharField(required=False)
+    # `keep` 은 겹친 고침 서랍의 단추 이름이다.
+    keep_days = forms.IntegerField(
+        required=False, error_messages={"invalid": "1 이상 적어 주세요."}
+    )
+    version = forms.IntegerField(required=False)
+    request_key = forms.CharField(required=False, max_length=MAX_REQUEST_KEY)
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or {}
+        # 식재료가 아니면 보이지 않는 칸은 보지 않는다.
+        if data.get("non"):
+            self.errors.pop("keep_days", None)
+            data["keep_days"] = None
+        return data
+
+    @property
+    def first_error(self) -> str:
+        """초점을 줄 칸."""
+        return next((name for name in self.fields if name in self.errors), "")

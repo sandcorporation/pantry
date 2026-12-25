@@ -1,0 +1,51 @@
+{% with form=drawer.form bad=drawer.form.first_error %}
+{# Enter 는 첫 단추를 누른다 — 빼기가 아니라 저장이어야 한다. #}
+<button class="sc-visually-hidden" tabindex="-1" aria-hidden="true" name="intent" value="save">저장</button>
+<div class="sc-drawer-body">
+  {% if drawer.failure %}<div class="sc-alert sc-alert--error" role="alert">{{ drawer.failure }}</div>{% endif %}
+  <input type="hidden" name="version" value="{{ form.version.value|default_if_none:'' }}">
+  <input type="hidden" name="request_key" value="{{ form.request_key.value|default_if_none:'' }}">
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-name">이름</label>
+    <input class="sc-input" id="f-name" name="name" value="{{ form.name.value|default_if_none:'' }}" maxlength="50" autocomplete="off"{% if form.name.errors %} aria-invalid="true" aria-describedby="e-name"{% endif %}{% if bad == 'name' %} autofocus{% endif %}>
+    {% include "web/_field_error.html" with errors=form.name.errors id="name" %}
+  </div>
+  <label class="pt-tick"><input type="checkbox" name="non" value="1"{% if form.non.value %} checked{% endif %}> 식재료 아님</label>
+  <div class="sc-field">
+    <fieldset class="pt-seg">
+      <legend class="sc-field-label">양</legend>
+      <div class="pt-seg-row">
+        {% for value, label in drawer.amounts %}<label><input type="radio" name="amt" value="{{ value }}"{% if form.amt.value == value %} checked{% endif %}>{{ label }}</label>{% endfor %}
+      </div>
+    </fieldset>
+    <div class="pt-step pt-when-count">
+      <button type="button" class="sc-btn sc-btn--secondary" data-step="-1" data-min="1" data-for="f-count" aria-label="개수 줄이기" hidden>−</button>
+      <input class="sc-input" id="f-count" name="count" type="number" inputmode="decimal" min="1" step="any" value="{{ form.count.value|default_if_none:'' }}" aria-label="개수"{% if form.count.errors %} aria-invalid="true" aria-describedby="e-count"{% endif %}{% if bad == 'count' %} autofocus{% endif %}>
+      <button type="button" class="sc-btn sc-btn--secondary" data-step="1" data-for="f-count" aria-label="개수 늘리기" hidden>+</button>
+      <input class="sc-input pt-unit" name="unit" value="{{ form.unit.value|default_if_none:'' }}" maxlength="10" autocomplete="off" aria-label="단위">
+    </div>
+    {% include "web/_field_error.html" with errors=form.amt.errors id="amt" %}
+    {% include "web/_field_error.html" with errors=form.count.errors id="count" %}
+    {% include "web/_field_error.html" with errors=form.unit.errors id="unit" %}
+  </div>
+  <div class="sc-field pt-when-food">
+    <fieldset class="pt-seg">
+      <legend class="sc-field-label">보관할 곳</legend>
+      <div class="pt-seg-row">
+        {% for value, label in drawer.places %}<label><input type="radio" name="place" value="{{ value }}"{% if form.place.value|default_if_none:'' == value %} checked{% endif %}>{{ label }}</label>{% endfor %}
+      </div>
+    </fieldset>
+    {% include "web/_field_error.html" with errors=form.place.errors id="place" %}
+  </div>
+  <div class="sc-field pt-when-food">
+    <label class="sc-field-label" for="f-keep">예상 보관 일수</label>
+    <input class="sc-input" id="f-keep" name="keep_days" type="number" inputmode="numeric" min="1" value="{{ form.keep_days.value|default_if_none:'' }}"{% if form.keep_days.errors %} aria-invalid="true" aria-describedby="e-keep"{% endif %}{% if bad == 'keep_days' %} autofocus{% endif %}>
+    {% include "web/_field_error.html" with errors=form.keep_days.errors id="keep" %}
+  </div>
+</div>
+<div class="sc-drawer-foot">
+  <button class="sc-btn sc-btn--secondary sc-tone-danger" name="intent" value="remove">빼기</button>
+  <span class="pt-push"></span>
+  <button class="sc-btn" name="intent" value="save">저장</button>
+</div>
+{% endwith %}

@@ -233,6 +233,26 @@ def test_two_people_adding_one_name_at_once_leave_one_line(
     assert [(item.name, item.count) for item in _listed()] == [("두부", Decimal(2))]
 
 
+def test_only_new_refuses_the_name_being_added_at_once(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def add(*, only_new: bool) -> Callable[[], Any]:
+        def run(me: Principal) -> str:
+            change = services.AddShopping("두부", only_new=only_new)
+            try:
+                services.apply_changes(me, [change])
+            except services.ChangesConflict:
+                return "refused"
+            return "saved"
+
+        return _as(user, run)
+
+    outcomes = _overlap(monkeypatch, "create", add(only_new=False), add(only_new=True))
+
+    assert outcomes == ("saved", "refused")
+    assert [item.name for item in _listed()] == ["두부"]
+
+
 def test_the_database_refuses_a_second_line_of_the_same_name(user: User) -> None:
     with (
         at_home(user),

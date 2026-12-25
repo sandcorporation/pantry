@@ -22,7 +22,7 @@ from web import stock
 from web.forms import HomeForm
 from web.middleware import CANCELLED, FAILED
 from web.notices import SAVE_FAILED, tell
-from web.words import with_eul
+from web.words import with_eul, with_eun
 
 STATIC_ROOT = settings.BASE_DIR / "web" / "static"
 LOGIN_ERRORS = {
@@ -87,7 +87,7 @@ def undo(request: HttpRequest, batch_id: int) -> HttpResponse:
     if current_tenant_or_none() is None:
         return redirect("home")
     try:
-        services.undo(current_principal(request), batch_id)
+        saved = services.undo(current_principal(request), batch_id)
     except UndoBlocked:
         tell(request, "뒤에 같은 항목이 바뀌어 되돌리지 못했습니다.", error=True)
     except NotFound:
@@ -100,7 +100,11 @@ def undo(request: HttpRequest, batch_id: int) -> HttpResponse:
             error=True,
         )
     else:
-        tell(request, "되돌렸습니다.")
+        text = "되돌렸습니다."
+        if saved.kept:
+            names = with_eun(", ".join(saved.kept))
+            text += f" {names} 장보기에 이미 있어 그대로 뒀습니다."
+        tell(request, text)
     return redirect(target)
 
 

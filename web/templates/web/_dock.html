@@ -5,7 +5,7 @@
       <span class="sc-savebar-actions">
         {% if notice.undo %}
           <form method="post" action="{% url 'undo' notice.undo %}">
-            {% csrf_token %}<input type="hidden" name="next" value="{% url 'home' %}">
+            {% csrf_token %}<input type="hidden" name="next" value="{% for item in nav_items %}{% if item.key == current %}{% url item.url_name %}{% endif %}{% endfor %}">
             <button class="sc-btn sc-btn--secondary sc-btn--sm">되돌리기</button>
           </form>
         {% endif %}
@@ -13,5 +13,6 @@
       </span>
     </div>
   {% endif %}
+  {% if finish %}{% include "web/_finish.html" %}{% endif %}
   {% if current %}<nav class="pt-tabbar" aria-label="주 메뉴">{% include "web/_nav.html" with icons=True %}</nav>{% endif %}
 </div>

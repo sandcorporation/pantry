@@ -14,7 +14,10 @@ class Item:
     url_name: str
 
 
-ITEMS = (Item("stock", "재고", "home"),)
+ITEMS = (
+    Item("stock", "재고", "home"),
+    Item("shopping", "장보기", "shopping"),
+)
 
 
 def context(request: HttpRequest) -> dict[str, object]:

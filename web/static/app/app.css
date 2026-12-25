@@ -88,6 +88,23 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .pt-dl dd { margin: 0; color: var(--color-ink); }
 .pt-clash dd + dd { grid-column: 2; margin-top: calc(-1 * var(--space-2)); font-weight: 600; }
 
+/* 장보기: 줄 전체가 눌리는 체크, 빠른 더하기, 「장보기 끝」 결과 */
+.pt-checkform { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
+.pt-check { min-height: 52px; gap: var(--space-3); cursor: pointer; }
+.pt-check:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.pt-check input { width: 22px; height: 22px; flex-shrink: 0; margin: 0 0 0 2px; accent-color: var(--color-accent); cursor: pointer; }
+.pt-check input:focus-visible { outline: none; }
+.pt-check:has(input:checked) b { color: var(--color-muted); font-weight: 400; text-decoration: line-through; }
+.pt-check:has(input:checked) .pt-row-name span { color: var(--color-muted); }
+.pt-quick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+.pt-quick .pt-tick, .pt-quick .sc-field-error { grid-column: 1 / -1; }
+.pt-tick { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; justify-self: start; cursor: pointer; }
+.pt-tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-accent); }
+.pt-lines { display: grid; gap: var(--space-5); }
+.pt-done-list li { padding: var(--space-2) 0; }
+.pt-bare { border-color: transparent; }
+.sc-drawer form:has(input[name="non"]:checked) .pt-when-food { display: none; }
+
 @media (max-width: 720px) {
   .pt-tabbar { display: flex; }
   .sc-masthead.pt-has-tabs { display: none; }
@@ -105,5 +122,7 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
   .pt-shelves--one { grid-template-columns: minmax(0, 1fr); }
   .pt-shelves--one > div:first-child { padding-right: 0; }
   .pt-dock .sc-savebar { padding-inline: max(var(--gutter), calc((100% - 72rem) / 2 + var(--gutter))); }
+  #finish .sc-savebar { justify-content: flex-start; gap: var(--space-5); }
+  .pt-read { max-width: 48rem; }
 }
 .pt-shelves > div[hidden], .sc-toolbar-search[hidden], .pt-li[hidden], .pt-shelf[hidden], .pt-step .sc-btn[hidden], .pt-touch[hidden] { display: none; }

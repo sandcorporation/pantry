@@ -1,0 +1,7 @@
+<div id="finish">
+  <form class="sc-savebar" method="post" action="{% url 'finish-shopping' %}">
+    {% csrf_token %}
+    <span class="sc-savebar-text">담은 <b id="finish-count">{{ finish.count }}</b>개<span id="finish-note">{{ finish.note }}</span></span>
+    <button class="sc-btn" id="finish-btn"{% if not finish.count %} disabled{% endif %}>장보기 끝</button>
+  </form>
+</div>

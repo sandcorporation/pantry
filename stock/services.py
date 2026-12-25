@@ -123,6 +123,8 @@ class AddShopping:
     unit: str = ""
     place: str | None = None
     keep_days: int | None = None
+    # 새 줄일 때만 넣는다. 같은 이름이 있으면 그 줄을 바꾸지 않고 거절한다.
+    only_new: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -536,6 +538,8 @@ def _add_shopping(draft: Draft, change: AddShopping) -> None:
     if line is None:
         values = _stored_as(values, values.get("food", True))
         draft.create(SHOPPING, ShoppingItem(name=name, **values))
+    elif change.only_new:
+        raise _Wrong({"name": "같은 이름이 이미 있습니다."}, [line], True, SHOPPING)
     else:
         _set(draft, SHOPPING, line, _stored_as(values, values.get("food", line.food)))
 
@@ -700,6 +704,13 @@ def list_shopping(principal: Principal) -> list[ShoppingItem]:
     """적은 차례."""
     require(principal, "pantry.read")
     return list(ShoppingItem.objects.order_by("pk"))
+
+
+def stands(principal: Principal, batch_id: int) -> bool:
+    """이 집의 묶음이고 아직 되돌려지지 않았는가."""
+    require(principal, "pantry.read")
+    batch = Batch.objects.filter(pk=batch_id).first()
+    return batch is not None and batches.undone_by(batch) is None
 
 
 def check_shopping(principal: Principal, item_id: str, checked: bool) -> dict[str, object]:

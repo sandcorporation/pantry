@@ -49,7 +49,7 @@ DUES = [("print", "포장에 적힌 날짜"), ("est", "예상한 날짜"), ("", 
 ADD_BUTTON = "add-stock"
 
 
-def _short_date(day: date, today: date) -> str:
+def short_date(day: date, today: date) -> str:
     text = f"{day.month}/{day.day}"
     return f"{day.year}/{text}" if abs((day - today).days) > 300 else text
 
@@ -70,7 +70,7 @@ class Row:
         due, flag, tone = "", "", ""
         if item.expires_on is not None:
             days = (item.expires_on - today).days
-            due = _short_date(item.expires_on, today)
+            due = short_date(item.expires_on, today)
             if item.amount != Amount.NONE:
                 if days < 0:
                     flag, tone = f"{-days}일 지남", "danger"
@@ -279,7 +279,7 @@ def _amount_shown(kind: str, count: object, unit: str) -> str:
 def _due_shown(day: object, estimated: bool) -> str:
     if not day:
         return "안 정함"
-    shown = _short_date(date.fromisoformat(str(day)), localdate(now()))
+    shown = short_date(date.fromisoformat(str(day)), localdate(now()))
     return f"{shown} {'예상' if estimated else '적힌 날짜'}"
 
 
