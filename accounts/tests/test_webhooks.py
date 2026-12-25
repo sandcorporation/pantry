@@ -15,7 +15,7 @@ from sandcorp_kit.core.models import Membership, Tenant
 from sandcorp_kit.jobs.models import JobRun
 
 from accounts import departure
-from accounts.identity import username_for
+from accounts.identity import find_or_create_user, username_for
 from accounts.models import Departed, WebhookReceipt
 from config.tests.support import Idp, notify, open_home, post_notice, signature
 
@@ -112,10 +112,10 @@ def test_an_unknown_person_or_kind_succeeds_and_changes_nothing(person: Client) 
 
 
 @pytest.mark.django_db
-def test_the_same_notice_again_is_handled_once(idp: Idp, person: Client) -> None:
+def test_the_same_notice_again_is_handled_once(person: Client) -> None:
     assert notify("user.deleted", event_id="01SAME", sub=SUB) == 204
-    # 탈퇴 뒤에 남은 토큰 같은 것이 같은 이름의 사용자를 다시 만들어도 그대로 둔다.
-    idp.login(Client(), SUB)
+    # 그 뒤에 같은 이름의 사용자가 있어도 같은 번호는 다시 처리하지 않는다.
+    find_or_create_user("https://idp.example.test/", SUB)
 
     assert notify("user.deleted", event_id="01SAME", sub=SUB) == 204
 
