@@ -7,6 +7,7 @@
 from django.contrib.auth.models import User
 from django.db import models, transaction
 from sandcorp_kit.audit.record import record_change
+from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.context import with_tenant
 from sandcorp_kit.core.models import Membership
 from sandcorp_kit.perm.models import Invite
@@ -14,6 +15,7 @@ from sandcorp_kit.perm.models import Invite
 from accounts import departure, withdrawal
 from accounts.homes import active_membership
 from accounts.identity import user_named, username_for
+from accounts.models import EmptyHome
 from stock.models import Batch
 
 
@@ -107,10 +109,13 @@ def _combine(mine: Membership, theirs: Membership) -> None:
 
 
 def _leave_behind(membership: Membership) -> None:
-    """남는 계정은 다른 집에 있다. 가족이 있으면 집주인을 넘기고, 혼자 쓰던 집은 그대로 둔다."""
+    """남는 계정은 다른 집에 있다. 가족이 있으면 집주인을 넘기고, 없으면 비게 된 때를 남긴다."""
     with with_tenant(membership.tenant):
         others = departure.others_in(membership)
         if not others:
+            EmptyHome.objects.update_or_create(
+                tenant=membership.tenant, defaults={"emptied_at": now()}
+            )
             record_change(
                 "home.abandoned",
                 target_type="tenant",

@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from sandcorp_kit.core.models import Tenant
 
 
 class Consent(models.Model):
@@ -24,6 +25,16 @@ class WebhookReceipt(models.Model):
 
     def __str__(self) -> str:
         return self.event_id
+
+
+class EmptyHome(models.Model):
+    """합치기로 사람 없이 남은 집과 비게 된 때. 날마다 도는 일이 30일 뒤에 그 집을 지운다."""
+
+    tenant = models.OneToOneField(Tenant, on_delete=models.PROTECT, related_name="+")
+    emptied_at = models.DateTimeField(db_index=True)
+
+    def __str__(self) -> str:
+        return f"{self.tenant_id}:{self.emptied_at:%Y-%m-%d}"
 
 
 class Departed(models.Model):

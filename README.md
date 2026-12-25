@@ -34,6 +34,8 @@ AI 앱은 인증 서버(`OIDC_ISSUER`)의 OAuth 클라이언트로 등록돼 있
 | `audit.events.purge` | 03:50 | 365일이 지난 감사·보안 기록 삭제 |
 | `accounts.webhooks.purge` | 03:40 | 7일이 지난 알림 번호·사라진 계정의 흔적 삭제 |
 | `mcp.purge_confirm_tokens` | 03:30 | 만료된 확인 토큰 기록 삭제 |
+| `accounts.homes.purge_empty` | 03:20 | 계정 합치기로 사람 없이 30일이 지난 집을 자료째 삭제 |
+| `accounts.sessions.purge` | 03:10 | 만료된 웹 세션 삭제 |
 
 운영 compose 의 `worker` 가 돌린다. 로컬에서 하나만: `uv run --locked python manage.py kit_jobs run audit.events.purge`
 
