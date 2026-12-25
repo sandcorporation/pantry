@@ -3,6 +3,8 @@
 멤버십이 `active` 가 되는 길(집 만들기, 초대 받기)은 판단 전에 `lock_user` 로 그 사람을 잠근다.
 """
 
+from contextlib import suppress
+
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.http import HttpRequest
@@ -82,7 +84,13 @@ def remove_member(principal: Principal, membership_id: int) -> Membership:
 
     자기 자신은 못 내보내고, 다른 집의 번호는 404 — 키트의 규칙이다.
     """
-    return disable_membership(principal, membership_id)
+    with transaction.atomic():
+        # 그 사람을 잠근 뒤에 판단한다 — 탈퇴가 그 가족에게 집주인을 넘기는 것과 겹치지 않게.
+        target = Membership.objects.filter(pk=membership_id, tenant=current_tenant())
+        if (user_id := target.values_list("user_id", flat=True).first()) is not None:
+            with suppress(User.DoesNotExist):
+                lock_user(user_id)
+        return disable_membership(principal, membership_id)
 
 
 def leave_home(principal: Principal) -> None:

@@ -92,7 +92,9 @@ TERMS_DATE = env.text("TERMS_DATE")
 # 웹 로그인과 MCP 토큰의 발급자는 같은 문자열(`OIDC_ISSUER`)이어야 같은 사람이 같은 사용자가 된다.
 LOGIN_URL = "/"
 SCOPES = ["pantry.read", "pantry.write", "pantry.manage"]
-_ISSUER = env.text("OIDC_ISSUER")
+_ISSUER = OIDC_ISSUER = env.text("OIDC_ISSUER")
+# 인증 서버의 탈퇴·합치기 알림 서명 비밀값. 비면 알림을 모두 503 으로 거절한다.
+AUTH_WEBHOOK_SECRET = env.text("AUTH_WEBHOOK_SECRET")
 _CLIENT_ID = env.text("OIDC_CLIENT_ID")
 _CLIENT_SECRET = env.text("OIDC_CLIENT_SECRET")
 _REDIRECT_URI = env.text("OIDC_REDIRECT_URI")

@@ -8,6 +8,7 @@
 - 웹과 MCP 는 같은 서비스 함수(`stock/services.py`)를 지난다. 집 자료 쓰기는 `stock/batches.py` 의 `writing()`(집 잠금 먼저) 안에서 `Draft` 로 한다(장보기 체크만 묶음 없이 쓴다). 해 먹은 기록·레시피·집 정보는 `stock/records.py`(집 인원은 `HomeInfo`, 집 이름은 `Tenant.name`).
 - 같은 사람 = (발급자, `sub`) — `accounts/identity.py`. 메일로 합치지 않는다.
 - 집 = 활성 멤버십 하나 — `accounts/homes.py`. 요청 값으로 고르지 않는다.
+- 탈퇴·합치기 알림은 `accounts/webhooks.py` → `withdrawal.py`·`merge.py`. 화면의 사람 이름은 `accounts/names.py`. 사용자를 가리키는 「누가」 칸은 `SET_NULL`.
 
 ## 명령
 

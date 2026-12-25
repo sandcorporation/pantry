@@ -17,12 +17,16 @@ def username_for(issuer: str, sub: str) -> str:
     return "u-" + hashlib.sha256(f"{issuer}\n{sub}".encode()).hexdigest()[:40]
 
 
-def find_or_create_user(issuer: str, sub: str, email: str = "") -> User:
+def user_named(username: str, email: str = "") -> User:
     """훅은 잠금 밖에서 겹쳐 돈다 — 사용자 이름의 유일 제약이 한 명만 남긴다."""
     user, _ = User.objects.get_or_create(
-        username=username_for(issuer, sub),
-        defaults={"email": email, "password": make_password(None)},
+        username=username, defaults={"email": email, "password": make_password(None)}
     )
+    return user
+
+
+def find_or_create_user(issuer: str, sub: str, email: str = "") -> User:
+    user = user_named(username_for(issuer, sub), email)
     if email and not user.email:
         user.email = email
         user.save(update_fields=["email"])

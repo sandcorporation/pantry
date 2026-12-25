@@ -12,3 +12,31 @@ class Consent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user_id}:{self.agreed_at:%Y-%m-%d}"
+
+
+class WebhookReceipt(models.Model):
+    """처리한 알림의 번호."""
+
+    ID_LENGTH = 100
+
+    event_id = models.CharField(max_length=ID_LENGTH, unique=True)
+    received_at = models.DateTimeField(db_index=True)
+
+    def __str__(self) -> str:
+        return self.event_id
+
+
+class Departed(models.Model):
+    """사라진 계정. 늦게 온 합치기 알림이 그 계정에 집을 옮기지 않게, 알림 재시도 기간만 둔다.
+
+    `account` 는 사용자 이름의 서버 비밀 HMAC 이다 — 메일도 `sub` 도 두지 않는다."""
+
+    account = models.CharField(max_length=64, unique=True)
+    # 합쳐 간 계정의 사용자 이름. 탈퇴면 비어 있다.
+    heir = models.CharField(max_length=150, blank=True, default="")
+    # 탈퇴할 때의 집 번호.
+    home = models.CharField(max_length=26, blank=True, default="")
+    departed_at = models.DateTimeField(db_index=True)
+
+    def __str__(self) -> str:
+        return f"{self.departed_at:%Y-%m-%d}"

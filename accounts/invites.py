@@ -11,13 +11,14 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from django.views.decorators.debug import sensitive_variables
 from sandcorp_kit.core.clock import now
+from sandcorp_kit.core.context import current_tenant
 from sandcorp_kit.core.errors import Conflict
 from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.perm import invites as kit
 from sandcorp_kit.perm.check import require
 from sandcorp_kit.perm.models import Invite
 
-from accounts.homes import active_membership
+from accounts.homes import active_membership, lock_home
 from accounts.legal import record_consent
 
 ROLE = "family"
@@ -57,7 +58,10 @@ def refuse_other_home(invite: Invite, user: AbstractBaseUser) -> None:
 @sensitive_variables()
 def create(principal: Principal) -> kit.CreatedInvite:
     """가족 초대 한 장(`member.manage`). `token` 은 이 반환값에만 있다."""
-    return kit.create_invite(principal, ROLE)
+    with transaction.atomic():
+        # 집주인 탈퇴가 집을 정리하는 동안에는 새 초대가 생기지 않는다.
+        lock_home(current_tenant().pk)
+        return kit.create_invite(principal, ROLE)
 
 
 def cancel(principal: Principal, invite_id: int) -> None:

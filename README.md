@@ -19,6 +19,7 @@ make run                  # http://127.0.0.1:8000
 | 작업 | 시각(한국) | 일 |
 | --- | --- | --- |
 | `audit.events.purge` | 03:50 | 365일이 지난 감사·보안 기록 삭제 |
+| `accounts.webhooks.purge` | 03:40 | 7일이 지난 알림 번호·사라진 계정의 흔적 삭제 |
 | `mcp.purge_confirm_tokens` | 03:30 | 만료된 확인 토큰 기록 삭제 |
 
 운영 compose 의 `worker` 가 돌린다. 로컬에서 하나만: `uv run --locked python manage.py kit_jobs run audit.events.purge`
@@ -32,6 +33,7 @@ make run                  # http://127.0.0.1:8000
 | `/undo/<묶음>/` | 되돌리기(POST) |
 | `/invite/` | 초대 받기. 링크는 `/invite/#<토큰>` |
 | `/kit/auth/social/sandcorp/callback/` | 로그인 콜백(인증 서버에 등록) |
+| `/webhooks/auth/` | 계정 탈퇴·합치기 알림(POST, 인증 서버에 등록) |
 | `/mcp` | MCP(POST) |
 | `/.well-known/oauth-protected-resource/mcp` | 보호 자원 메타데이터 |
 | `/healthz`, `/readyz` | 상태 점검 |
@@ -56,6 +58,7 @@ make run                  # http://127.0.0.1:8000
 | `OIDC_ID_TOKEN_ALG` | ID 토큰 서명 방식(기본 `EdDSA`) | `RS256` |
 | `OIDC_REDIRECT_URI` | 콜백 주소를 고정할 때 | `https://pantry.example.com/kit/auth/social/sandcorp/callback/` |
 | `OIDC_POST_LOGOUT_REDIRECT_URI` | 인증 서버 로그아웃 뒤 돌아올 주소 | `https://pantry.example.com/` |
+| `AUTH_WEBHOOK_SECRET` | 인증 서버가 알림에 서명하는 비밀값. 비면 알림을 모두 503 으로 거절한다 | |
 | `MCP_RESOURCE` \* | MCP 주소이자 토큰의 `aud` | `https://pantry.example.com/mcp` |
 | `MCP_ALLOWED_ORIGINS` | 브라우저에서 MCP 를 부를 Origin(쉼표) | |
 | `OUTBOUND_ALLOW` | 사설망 주소로 나가는 것을 허용할 대상(쉼표) | |
