@@ -13,8 +13,8 @@ from django.test import Client
 from sandcorp_kit.auth.testing import FakeIssuer, FakeOidcIssuer
 from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.context import with_tenant
-from sandcorp_kit.core.models import Membership, Tenant
 from sandcorp_kit.core.ids import new_ulid
+from sandcorp_kit.core.models import Membership, Tenant
 from sandcorp_kit.core.principal import SESSION_ISSUER, Principal
 from sandcorp_kit.perm.effective import membership_scopes
 from sandcorp_kit.perm.models import Role, RoleAssignment

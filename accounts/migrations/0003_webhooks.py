@@ -4,28 +4,37 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('accounts', '0002_consent'),
+        ("accounts", "0002_consent"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='Departed',
+            name="Departed",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('account', models.CharField(max_length=64, unique=True)),
-                ('heir', models.CharField(blank=True, default='', max_length=150)),
-                ('home', models.CharField(blank=True, default='', max_length=26)),
-                ('departed_at', models.DateTimeField(db_index=True)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("account", models.CharField(max_length=64, unique=True)),
+                ("heir", models.CharField(blank=True, default="", max_length=150)),
+                ("home", models.CharField(blank=True, default="", max_length=26)),
+                ("departed_at", models.DateTimeField(db_index=True)),
             ],
         ),
         migrations.CreateModel(
-            name='WebhookReceipt',
+            name="WebhookReceipt",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('event_id', models.CharField(max_length=100, unique=True)),
-                ('received_at', models.DateTimeField(db_index=True)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("event_id", models.CharField(max_length=100, unique=True)),
+                ("received_at", models.DateTimeField(db_index=True)),
             ],
         ),
     ]

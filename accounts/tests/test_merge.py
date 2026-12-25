@@ -22,7 +22,6 @@ from config.tests.support import (
     result,
     web_principal,
 )
-from stock import services
 from stock.models import Batch, StockItem
 
 
@@ -89,7 +88,7 @@ def test_a_survivor_who_left_that_home_before_gets_it_back(idp: Idp) -> None:
     survivor, _ = invite_in(idp, owner, "new")
     with at_home(survivor) as principal:
         homes.leave_home(principal)
-    family, _ = invite_in(idp, owner, "family")
+    invite_in(idp, owner, "family")
 
     assert _merge() == 204
 
@@ -101,9 +100,7 @@ def test_a_survivor_who_left_that_home_before_gets_it_back(idp: Idp) -> None:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("owner_sub", ["old", "new"])
-def test_two_accounts_in_one_home_become_one_with_the_higher_role(
-    idp: Idp, owner_sub: str
-) -> None:
+def test_two_accounts_in_one_home_become_one_with_the_higher_role(idp: Idp, owner_sub: str) -> None:
     owner, _ = open_home(idp, owner_sub, "우리 집")
     invite_in(idp, owner, "new" if owner_sub == "old" else "old")
     invite_in(idp, owner, "family")
@@ -213,12 +210,10 @@ def test_withdrawal_and_merge_end_the_same_in_either_order(
     elif shape.startswith("own"):
         open_home(idp, "new", "새 집")
 
-    notices = [
-        lambda: _merge(),
-        lambda: notify("user.deleted", sub="new"),
-    ]
-    for send in reversed(notices) if late_merge else notices:
-        assert send() == 204
+    merge = ("user.merged", {"from_sub": "old", "to_sub": "new"})
+    delete = ("user.deleted", {"sub": "new"})
+    for kind, fields in (delete, merge) if late_merge else (merge, delete):
+        assert notify(kind, **fields) == 204
 
     assert _homes() == _AFTER_BOTH[shape]
     assert _user("old") is None and _user("new") is None
