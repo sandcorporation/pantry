@@ -330,6 +330,10 @@ class GetRecipeArgs(ToolArgs):
     id: str = Field(description=RECIPE_ID)
 
 
+class ListChangesArgs(ToolArgs):
+    limit: int = Field(default=10, ge=1, le=50, description="최근 묶음 몇 개")
+
+
 class ApplyChangesArgs(ToolArgs):
     changes: list[Change] = Field(min_length=1, max_length=100)
     request_key: str = Field(

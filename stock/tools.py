@@ -7,16 +7,18 @@ from collections.abc import Sequence
 from dataclasses import asdict, replace
 from datetime import timedelta
 
-from django.utils.timezone import localdate
+from django.utils.timezone import localdate, localtime
 from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.errors import NotFound
 from sandcorp_kit.mcp.registry import ToolContext, tool
 
-from stock import records, services
+from accounts.names import GONE
+from stock import history, records, services
 from stock.batches import COOK, HOME, RECIPE, Saved, UndoBlocked
 from stock.tool_inputs import (
     ApplyChangesArgs,
     GetRecipeArgs,
+    ListChangesArgs,
     NoArgs,
     UndoChangeArgs,
     UpdateHomeArgs,
@@ -91,6 +93,42 @@ def get_recipe(context: ToolContext, args: GetRecipeArgs) -> dict[str, object]:
         reason = "그 레시피가 없습니다. get_pantry 의 recipes 에 있는 id 를 보내 주세요."
         raise NotFound(reason, fields={"id": [reason]}) from error
     return records.row_of(RECIPE, found)
+
+
+def _who(entry: history.Entry) -> str:
+    """이름 대신 셋 중 하나 — 이름이 없는 사람은 메일이라 MCP 답에 싣지 않는다."""
+    if entry.mine:
+        return "나"
+    return GONE if entry.who == GONE else "가족"
+
+
+@tool(name="list_changes", scope="pantry.read", args=ListChangesArgs, read_only=True)
+def list_changes(context: ToolContext, args: ListChangesArgs) -> dict[str, object]:
+    """최근 묶음(한 번에 저장된 변경)을 최근 것부터 읽는다.
+
+    `undoable` 이면 undo_change 로 되돌릴 수 있다. 아니면 `reason` 이 까닭이고 `first` 는 먼저
+    되돌릴 묶음 번호다. `undone` 은 이미 되돌린 묶음, `undoes` 는 그 묶음이 되돌린 묶음이다."""
+    args.checked()
+    return {
+        "batches": [
+            {
+                "batch": entry.id,
+                "at": localtime(entry.at).isoformat(timespec="seconds"),
+                "who": _who(entry),
+                "via": entry.via,
+                "undoes": entry.undoes,
+                "undone": entry.undone,
+                "undoable": entry.undoable,
+                "reason": entry.reason,
+                "first": list(entry.first),
+                "changes": [
+                    {"target": c.target, "before": c.before, "after": c.after}
+                    for c in entry.changes
+                ],
+            }
+            for entry in history.list_changes(context.principal, limit=args.limit)
+        ]
+    }
 
 
 @tool(name="apply_changes", scope="pantry.write", args=ApplyChangesArgs)

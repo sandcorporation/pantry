@@ -1,9 +1,11 @@
 """감사 기록은 추가만 된다 — 메일, `sub` 원문, 도구 인자의 값, 「못 먹는 것」 값을 남기지 않는다.
+도구 호출의 로그에도 남지 않는다.
 
 도구는 등록부에서 읽는다. 새 도구는 시험을 고치지 않아도 입력 스키마의 모든 글 칸에
 표지(`ARG`)를 채워 부른다.
 """
 
+import logging
 from typing import Any
 
 import pytest
@@ -87,7 +89,10 @@ def test_registry_walk_sees_the_tools() -> None:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("tool", all_tools(), ids=lambda tool: tool.name)
-def test_audit_of_every_tool_keeps_no_values(idp: Idp, tool: Tool) -> None:
+def test_audit_of_every_tool_keeps_no_values(
+    idp: Idp, tool: Tool, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
     web = Client()
     owner = idp.login(web, SUB, EMAIL)
     create_home(owner, "우리 집", 2)
@@ -111,3 +116,5 @@ def test_audit_of_every_tool_keeps_no_values(idp: Idp, tool: Tool) -> None:
     assert tool.name in rows
     for secret in FORBIDDEN:
         assert secret not in rows
+        # 토큰 주체(`sub`)·메일·도구 인자·「못 먹는 것」 값은 로그에도 없다.
+        assert secret not in caplog.text
