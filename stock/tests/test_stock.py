@@ -58,7 +58,14 @@ def test_stock_added_on_the_web_shows_in_get_pantry(idp: Idp) -> None:
         "bought_on": timezone.localdate(clock.now()).isoformat(),
         "expires": {"date": tomorrow, "estimated": True},
     }
-    assert seen["home"] == {"name": "우리 집", "people": 2}
+    assert seen["home"] == {
+        "version": 1,
+        "name": "우리 집",
+        "people": 2,
+        "cannot_eat": [],
+        "dislikes": [],
+        "tools": [],
+    }
 
 
 @pytest.mark.django_db
@@ -108,7 +115,7 @@ def test_read_only_token_cannot_write(idp: Idp) -> None:
     listed = rpc("tools/list", token=token).json()["result"]["tools"]
     response = call(token, "apply_changes", add_args("두부"))
 
-    assert [tool["name"] for tool in listed] == ["get_pantry"]
+    assert [tool["name"] for tool in listed] == ["get_pantry", "get_recipe"]
     assert response.status_code == 403
     assert "insufficient_scope" in response["WWW-Authenticate"]
     assert _saved() == 0

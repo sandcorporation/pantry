@@ -233,7 +233,5 @@ def test_mcp_undoes_a_batch_with_records_and_keeps_family_off_the_home(
 
     assert refused["isError"] and "집주인만" in refused["content"][0]["text"]
     assert sorted(change["target"] for change in undone["changes"]) == ["cook", "recipe"]
-    assert result(call(idp.token("owner"), "get_pantry"))["home"] == {
-        "name": "우리 집",
-        "people": 4,
-    }
+    seen = result(call(idp.token("owner"), "get_pantry"))["home"]
+    assert (seen["name"], seen["people"]) == ("우리 집", 4)

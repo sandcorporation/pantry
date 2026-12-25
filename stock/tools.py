@@ -1,151 +1,33 @@
-"""MCP 도구. 입력 모양은 명세의 `apply_changes`(변경 목록) — 지금 입력 대상은 재고뿐이다."""
+"""MCP 도구 일곱(명세 「MCP」).
 
-from datetime import date
-from decimal import Decimal
-from typing import Annotated, Literal
+도구는 서비스 함수를 부르기만 한다 — 권한과 집 경계는 거기서 지킨다."""
+
+import json
+from collections.abc import Sequence
+from dataclasses import asdict, replace
+from datetime import timedelta
 
 from django.utils.timezone import localdate
-from pydantic import BaseModel, ConfigDict, Field
 from sandcorp_kit.core.clock import now
+from sandcorp_kit.core.errors import NotFound
 from sandcorp_kit.mcp.registry import ToolContext, tool
 
 from stock import records, services
-from stock.batches import HOME, Saved
+from stock.batches import COOK, HOME, RECIPE, Saved, UndoBlocked
+from stock.tool_inputs import (
+    ApplyChangesArgs,
+    GetRecipeArgs,
+    NoArgs,
+    UndoChangeArgs,
+    UpdateHomeArgs,
+    input_field,
+    to_change,
+)
 
+# `get_pantry` 가 주는 해 먹은 기록의 날수.
+COOKED_DAYS = 30
 
-class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class GetPantryArgs(Strict):
-    pass
-
-
-Place = Literal["냉장", "냉동", "실온", "안 정함"]
-ID = "get_pantry 가 준 줄의 id"
-VERSION = "get_pantry 가 준 줄의 version. 그 뒤에 누가 고쳤으면 저장하지 않고 지금 값을 알려 준다"
-
-
-class Amount(Strict):
-    kind: Literal["count", "plenty", "little", "none", "unknown"] = Field(
-        description="count=개수로 셈, plenty=넉넉함, little=조금, none=없음, unknown=양 안 적음"
-    )
-    count: Decimal | None = Field(default=None, description="kind 가 count 일 때의 개수")
-    unit: str = Field(default="", description="개수의 단위(개·모·봉 …). 비면 「개」")
-
-
-class Expires(Strict):
-    date: date
-    estimated: bool = Field(description="포장에 적힌 날짜면 false, 어림한 날짜면 true")
-
-
-class StockAdd(Strict):
-    op: Literal["add"]
-    target: Literal["stock"]
-    name: str
-    place: Place = "안 정함"
-    amount: Amount = Amount(kind="unknown")
-    expires: Expires | None = None
-    bought_on: date | None = Field(default=None, description="산 날. 비면 오늘")
-
-
-class StockUse(Strict):
-    """쓴 것. count(개수로 적힌 줄)나 left(넉넉함·조금인 줄) 중 하나."""
-
-    op: Literal["use"]
-    target: Literal["stock"]
-    name: str = Field(default="", description="id 를 비우면 이 이름의 줄을 기한 이른 것부터 쓴다")
-    id: str | None = Field(default=None, description=ID)
-    version: int | None = Field(default=None, description=VERSION)
-    count: Decimal | None = Field(default=None, description="쓴 개수")
-    unit: str = Field(default="", description="쓴 개수의 단위")
-    left: Literal["plenty", "little", "none"] | None = Field(
-        default=None, description="쓰고 난 상태: plenty=넉넉함, little=조금, none=없음"
-    )
-
-
-class StockUpdate(Strict):
-    """보낸 칸만 고친다."""
-
-    op: Literal["update"]
-    target: Literal["stock"]
-    id: str = Field(description=ID)
-    version: int = Field(description=VERSION)
-    name: str | None = None
-    place: Place | None = None
-    amount: Amount | None = Field(default=None, description="남은 양")
-    expires: Expires | None = Field(default=None, description="null 을 보내면 기한을 지운다")
-    bought_on: date | None = None
-
-
-class StockRemove(Strict):
-    """줄을 목록에서 지운다."""
-
-    op: Literal["remove"]
-    target: Literal["stock"]
-    id: str = Field(description=ID)
-    version: int = Field(description=VERSION)
-
-
-Change = Annotated[StockAdd | StockUse | StockUpdate | StockRemove, Field(discriminator="op")]
-
-
-class ApplyChangesArgs(Strict):
-    changes: list[Change] = Field(min_length=1, max_length=100)
-    request_key: str = Field(
-        default="",
-        max_length=services.MAX_REQUEST_KEY,
-        description="요청마다 새로 짓는 임의 문자열. 답을 못 받아 다시 보낼 때만 같은 값을 쓴다",
-    )
-
-
-class UndoChangeArgs(Strict):
-    batch: int = Field(description="되돌릴 묶음 번호")
-
-
-def _place(place: str) -> str:
-    return "" if place == services.UNSET_PLACE else place
-
-
-def _change(change: StockAdd | StockUse | StockUpdate | StockRemove) -> services.StockChange:
-    match change:
-        case StockAdd():
-            return services.AddStock(
-                name=change.name,
-                place=_place(change.place),
-                amount=change.amount.kind,
-                count=change.amount.count,
-                unit=change.amount.unit,
-                expires_on=None if change.expires is None else change.expires.date,
-                expires_estimated=change.expires is not None and change.expires.estimated,
-                bought_on=change.bought_on,
-            )
-        case StockUse():
-            return services.UseStock(
-                name=change.name,
-                item_id=change.id,
-                version=change.version,
-                count=change.count,
-                unit=change.unit,
-                left=change.left,
-            )
-        case StockUpdate():
-            amount, expires = change.amount, change.expires
-            return services.UpdateStock(
-                item_id=change.id,
-                version=change.version,
-                name=change.name,
-                place=None if change.place is None else _place(change.place),
-                amount=None if amount is None else amount.kind,
-                count=None if amount is None else amount.count,
-                unit="" if amount is None else amount.unit,
-                expires_on=None if expires is None else expires.date,
-                expires_estimated=expires is not None and expires.estimated,
-                clear_expires=expires is None and "expires" in change.model_fields_set,
-                bought_on=change.bought_on,
-            )
-        case StockRemove():
-            return services.RemoveStock(item_id=change.id, version=change.version)
+type Rejection = services.ChangesRejected | services.ChangesConflict
 
 
 def _saved(saved: Saved) -> dict[str, object]:
@@ -167,34 +49,111 @@ def _saved(saved: Saved) -> dict[str, object]:
     }
 
 
-@tool(name="get_pantry", scope="pantry.read", args=GetPantryArgs, read_only=True)
-def get_pantry(context: ToolContext, args: GetPantryArgs) -> dict[str, object]:
-    """집의 재고를 읽는다. `today` 는 한국 날짜다."""
-    home = None
-    if context.tenant is not None:
-        info = records.row_of(HOME, records.home_info(context.principal))
-        home = {"name": info["name"], "people": info["people"]}
+def _name_fields(error: Rejection, problems: Sequence[services.Problem], prefix: str) -> None:
+    """거절의 칸 이름을 도구 입력의 이름으로 바꾼다. `prefix` 의 `{}` 는 변경의 차례다."""
+    error.fields = {f"{prefix.format(p.index)}{p.field}": [p.reason] for p in problems}
+    body = [{key: value for key, value in asdict(p).items() if key != "name"} for p in problems]
+    error.extra["problems"] = json.dumps(body, ensure_ascii=False)
+
+
+@tool(name="get_pantry", scope="pantry.read", args=NoArgs, read_only=True)
+def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
+    """집의 자료를 한 번에 읽는다.
+
+    stock=재고, recent=최근 3일에 들어온 줄(다 쓴 것 포함. 산 것을 저장하기 전에 이름이
+    조금 다른 겹침을 여기서 맞춘다), shopping=장보기 목록, home=집 정보(인원·못 먹는 것·싫어하는 것·
+    조리 도구), cooked=최근 30일 해 먹은 것, recipes=저장한 레시피 이름. `today` 는 한국 날짜다."""
+    args.checked()
+    who = context.principal
+    today = localdate(now())
+    home = records.row_of(HOME, records.home_info(who))
+    del home["id"]
+    cooked = records.list_cooked(who, since=today - timedelta(days=COOKED_DAYS))
     return {
-        "today": localdate(now()).isoformat(),
+        "today": today.isoformat(),
         "home": home,
-        "stock": [services.stock_row(item) for item in services.list_stock(context.principal)],
+        "stock": [services.stock_row(item) for item in services.list_stock(who)],
+        "recent": [services.stock_row(item) for item in services.list_recent_stock(who)],
+        "shopping": [services.shopping_row(line) for line in services.list_shopping(who)],
+        "cooked": [records.row_of(COOK, row) for row in cooked],
+        "recipes": [{"id": str(row.pk), "name": row.name} for row in records.list_recipes(who)],
     }
+
+
+@tool(name="get_recipe", scope="pantry.read", args=GetRecipeArgs, read_only=True)
+def get_recipe(context: ToolContext, args: GetRecipeArgs) -> dict[str, object]:
+    """저장한 레시피 하나(인분·재료·순서)를 읽는다."""
+    args.checked()
+    number = int(args.id) if args.id.isascii() and args.id.isdigit() and len(args.id) < 20 else 0
+    try:
+        found = records.get_recipe(context.principal, number)
+    except NotFound as error:
+        reason = "그 레시피가 없습니다. get_pantry 의 recipes 에 있는 id 를 보내 주세요."
+        raise NotFound(reason, fields={"id": [reason]}) from error
+    return records.row_of(RECIPE, found)
 
 
 @tool(name="apply_changes", scope="pantry.write", args=ApplyChangesArgs)
 def apply_changes(context: ToolContext, args: ApplyChangesArgs) -> dict[str, object]:
-    """재고 더하기·쓰기·고치기·빼기 목록을 한 묶음으로 저장한다. 하나라도 틀리면 전부 안 한다.
+    """재고·장보기·해 먹은 기록·레시피의 더하기·쓰기·고치기·빼기 목록을 한 묶음으로 저장한다.
 
-    답의 `batch` 는 되돌릴 때 쓰는 묶음 번호, `changes` 는 바뀐 줄의 전·후다."""
-    saved = services.apply_changes(
-        context.principal,
-        [_change(change) for change in args.changes],
-        request_key=args.request_key,
-    )
+    하나라도 틀리면 전부 저장하지 않고 어느 것이 왜 틀렸는지 답한다. 답의 `batch` 는 되돌릴 때 쓰는
+    묶음 번호, `changes` 는 바뀐 줄의 전·후다.
+
+    영수증을 받았을 때 이미 들어간 품목(get_pantry 의 recent)은 새로 더하지 않고 그 줄을 update 해
+    arrived 와 bought_on 을 맞춘다."""
+    args.checked()
+    changes = [to_change(change) for change in args.changes]
+    try:
+        saved = services.apply_changes(context.principal, changes, request_key=args.request_key)
+    except (services.ChangesRejected, services.ChangesConflict) as error:
+        problems = [
+            replace(p, field=input_field(args.changes[p.index], p.field)) for p in error.problems
+        ]
+        _name_fields(error, problems, "changes.{}.")
+        raise
     return _saved(saved)
+
+
+@tool(name="finish_shopping", scope="pantry.write", args=NoArgs)
+def finish_shopping(context: ToolContext, args: NoArgs) -> dict[str, object]:
+    """「장보기 끝」: 체크한 줄을 한 묶음으로 저장한다.
+
+    식재료는 재고에 들어가고, 체크한 줄은 모두 장보기 목록에서 빠진다.
+
+    답의 `stocked` 는 재고에 들어간 줄, `dropped` 는 식재료가 아니라 목록에서만 빠진 줄이다.
+    체크한 줄이 없으면 `batch` 가 null 이다."""
+    args.checked()
+    done = services.finish_shopping(context.principal)
+    return {"batch": done.batch, "stocked": list(done.stocked), "dropped": list(done.dropped)}
 
 
 @tool(name="undo_change", scope="pantry.write", args=UndoChangeArgs)
 def undo_change(context: ToolContext, args: UndoChangeArgs) -> dict[str, object]:
     """묶음 하나를 되돌린다. 뒤에 같은 줄을 고친 묶음이 있으면 먼저 되돌릴 번호를 알려 준다."""
-    return _saved(services.undo(context.principal, args.batch))
+    args.checked()
+    try:
+        saved = services.undo(context.principal, args.batch)
+    except (NotFound, UndoBlocked) as error:
+        error.fields = {"batch": [str(error)]}
+        raise
+    return _saved(saved)
+
+
+@tool(name="update_home", scope="pantry.manage", args=UpdateHomeArgs)
+def update_home(context: ToolContext, args: UpdateHomeArgs) -> dict[str, object]:
+    """집 정보를 고친다(집주인만). 보낸 칸만 바뀌고 목록은 전체를 바꾼다."""
+    args.checked()
+    change = services.UpdateHome(
+        args.version, args.name, args.people, args.cannot_eat, args.dislikes, args.tools
+    )
+    try:
+        saved = services.apply_changes(context.principal, [change])
+    except (services.ChangesRejected, services.ChangesConflict) as error:
+        _name_fields(error, error.problems, "")
+        said = " / ".join(f"{p.field}: {p.reason}" for p in error.problems)
+        for row in error.problems[0].rows:
+            said += f" 지금 version: {row['version']}"
+        error.args = (f"아무것도 저장하지 않았습니다. {said}",)
+        raise
+    return _saved(saved)
