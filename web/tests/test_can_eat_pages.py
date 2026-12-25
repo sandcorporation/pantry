@@ -52,7 +52,7 @@ def person(web: Client) -> str:
 
 def with_kong(*can_eat: str) -> tuple[Client, User, Client]:
     boss, owner, kin, _, _ = household()
-    diner = services.Diner("콩이", ["돼지육수"], ["가지"], list(can_eat))
+    diner = services.Diner("콩이", ["멸치육수"], ["가지"], list(can_eat))
     save(owner, services.AddDiner(diner))
     return boss, owner, kin
 
@@ -64,17 +64,17 @@ def test_the_family_writes_edits_and_clears_it_right_under_cannot_eat() -> None:
     assert order == sorted(order)
     assert "못 먹는 것과 헷갈리지만 괜찮은 것 · 쉼표로 나눕니다" in asked
 
-    form = typed(opened(kin, NEW), nickname="콩이", cannot_eat="돼지육수")
-    followed(kin, press(kin, NEW, typed(form, can_eat="스팸, 소시지, 스팸"), intent="save"))
+    form = typed(opened(kin, NEW), nickname="콩이", cannot_eat="멸치육수")
+    followed(kin, press(kin, NEW, typed(form, can_eat="어묵, 소시지, 어묵"), intent="save"))
 
-    assert can(owner) == [["스팸", "소시지"]]
+    assert can(owner) == [["어묵", "소시지"]]
     shown = person(boss)
     assert shown.index("못 먹는 것") < shown.index("먹어도 되는 것") < shown.index("싫어하는 것")
-    assert "스팸, 소시지" in shown
+    assert "어묵, 소시지" in shown
 
     edit = opened(kin, at(1))
-    assert edit["can_eat"] == ["스팸, 소시지"]
-    assert edit["was_can_eat"] == ["", "스팸", "소시지"]
+    assert edit["can_eat"] == ["어묵, 소시지"]
+    assert edit["was_can_eat"] == ["", "어묵", "소시지"]
     followed(kin, press(kin, at(1), typed(edit, can_eat="햄"), intent="save"))
     assert can(owner) == [["햄"]]
 
@@ -86,7 +86,7 @@ def test_the_family_writes_edits_and_clears_it_right_under_cannot_eat() -> None:
 
 def test_a_row_without_the_column_is_shown_edited_logged_and_removed() -> None:
     boss, owner, kin, _, _ = household()
-    old = {"nickname": "콩이", "cannot_eat": ["돼지육수"], "dislikes": []}
+    old = {"nickname": "콩이", "cannot_eat": ["멸치육수"], "dislikes": []}
     HomeInfo._base_manager.update(diners=[old])
 
     assert "먹어도 되는 것" not in person(kin)
@@ -111,8 +111,8 @@ def test_the_log_shows_it_and_the_change_is_undone() -> None:
         return page(boss.get("/log/changes/")).split('<li class="pt-batch')[1]
 
     assert "먹어도 되는 것 없음" in latest()
-    press(kin, at(1), typed(opened(kin, at(1)), can_eat="스팸"), intent="save")
-    assert "<span>콩이 · 먹어도 되는 것</span>" in latest() and "스팸" in latest()
+    press(kin, at(1), typed(opened(kin, at(1)), can_eat="어묵"), intent="save")
+    assert "<span>콩이 · 먹어도 되는 것</span>" in latest() and "어묵" in latest()
 
     number = latest().split('action="/undo/')[1].split("/")[0]
     boss.post(f"/undo/{number}/", {"next": "/log/changes/"})
@@ -122,7 +122,7 @@ def test_the_log_shows_it_and_the_change_is_undone() -> None:
 
 def clashed(*, old: bool = False) -> tuple[Client, User, Client, Any]:
     """둘이 같은 사람의 「먹어도 되는 것」을 고쳤다. 집주인이 먼저 저장했다."""
-    boss, owner, kin = with_kong("스팸")
+    boss, owner, kin = with_kong("어묵")
     mine = typed(opened(kin, at(1)), can_eat="햄")
     if old:
         mine = typed(old_screen(mine), dislikes="오이")
@@ -150,13 +150,13 @@ def test_two_people_editing_it_compare_and_choose(keep: str, left: list[str]) ->
 
 
 def test_an_old_drawer_saves_around_the_stored_value() -> None:
-    _, owner, kin = with_kong("스팸")
+    _, owner, kin = with_kong("어묵")
     form = old_screen(typed(opened(kin, at(1)), nickname="첫째", dislikes="오이"))
 
     followed(kin, press(kin, at(1), form, intent="save"))
 
     assert [d["nickname"] for d in info(owner).diners] == ["첫째"]
-    assert can(owner) == [["스팸"]]
+    assert can(owner) == [["어묵"]]
 
 
 @pytest.mark.parametrize("keep", ["mine", "theirs"])
@@ -183,8 +183,8 @@ def test_an_old_comparison_screen_keeps_it_too() -> None:
 
 
 def test_an_old_drawer_refused_over_the_stored_value_does_not_clear_it() -> None:
-    _, owner, kin = with_kong("스팸")
-    form = old_screen(typed(opened(kin, at(1)), cannot_eat="스팸"))
+    _, owner, kin = with_kong("어묵")
+    form = old_screen(typed(opened(kin, at(1)), cannot_eat="어묵"))
 
     refused = press(kin, at(1), form, intent="save")
 
@@ -193,20 +193,20 @@ def test_an_old_drawer_refused_over_the_stored_value_does_not_clear_it() -> None
     again = sent_by(page(refused))
     assert "can_eat" not in again and "was_can_eat" not in again
     followed(kin, press(kin, at(1), typed(again, cannot_eat="게"), intent="save"))
-    assert can(owner) == [["스팸"]]
+    assert can(owner) == [["어묵"]]
 
 
 @pytest.mark.parametrize(("keep", "names"), [("mine", []), ("theirs", ["콩이"])])
 def test_an_old_drawer_removing_asks_when_there_is_something_unseen(
     keep: str, names: list[str]
 ) -> None:
-    _, owner, kin = with_kong("스팸")
+    _, owner, kin = with_kong("어묵")
     form = old_screen(opened(kin, at(1)))
 
     refused = press(kin, at(1), form, intent="remove")
 
     assert refused.status_code == 409
-    assert "먹어도 되는 것 스팸" in drawer(refused)
+    assert "먹어도 되는 것 어묵" in drawer(refused)
     assert [d["nickname"] for d in info(owner).diners] == ["콩이"]
     followed(kin, press(kin, at(1), sent_by(page(refused)), keep=keep))
     assert [d["nickname"] for d in info(owner).diners] == names
@@ -224,16 +224,16 @@ def test_an_old_drawer_removes_at_once_when_nothing_is_unseen() -> None:
 
 
 def test_the_same_text_in_both_is_marked_on_can_eat_and_kept_in_the_drawer() -> None:
-    _, owner, kin = with_kong("스팸")
+    _, owner, kin = with_kong("어묵")
 
-    refused = press(kin, at(1), typed(opened(kin, at(1)), can_eat="돼지육수"), intent="save")
+    refused = press(kin, at(1), typed(opened(kin, at(1)), can_eat="멸치육수"), intent="save")
 
     shown = page(refused)
     assert refused.status_code == 400
     assert 'id="e-can_eat" role="alert">못 먹는 것에도 같은 글이 있습니다.' in shown
     assert re.search(r'name="can_eat"[^>]*aria-invalid="true" autofocus', shown)
-    assert sent_by(shown)["can_eat"] == ["돼지육수"]
-    assert can(owner) == [["스팸"]]
+    assert sent_by(shown)["can_eat"] == ["멸치육수"]
+    assert can(owner) == [["어묵"]]
 
 
 def test_can_eat_stays_out_of_addresses_audit_logs_and_refusals(

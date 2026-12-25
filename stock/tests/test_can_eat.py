@@ -23,7 +23,7 @@ pytestmark = pytest.mark.django_db
 # 거절 문구·로그·감사 기록에서 값으로 찾는 표지.
 OKAY = "괜찮은표지7q"
 # 이 칸이 없던 때 저장한 꼴.
-OLD = {"nickname": "콩이", "cannot_eat": ["돼지육수"], "dislikes": ["가지"]}
+OLD = {"nickname": "콩이", "cannot_eat": ["멸치육수"], "dislikes": ["가지"]}
 
 
 def _info() -> HomeInfo:
@@ -40,11 +40,11 @@ def _old_row() -> None:
     HomeInfo._base_manager.update(diners=[OLD])
 
 
-def _kong(can_eat: list[str] | None = None, cannot_eat: str = "돼지육수") -> services.Diner:
+def _kong(can_eat: list[str] | None = None, cannot_eat: str = "멸치육수") -> services.Diner:
     return services.Diner("콩이", [cannot_eat], ["가지"], can_eat)
 
 
-def _sent(nickname: str = "콩이", cannot_eat: str = "돼지육수", **more: object) -> dict[str, Any]:
+def _sent(nickname: str = "콩이", cannot_eat: str = "멸치육수", **more: object) -> dict[str, Any]:
     """이 칸이 없던 때의 도구 입력 꼴. `more` 로 `can_eat` 을 더한다."""
     return {"nickname": nickname, "cannot_eat": [cannot_eat], "dislikes": ["가지"], **more}
 
@@ -63,10 +63,10 @@ def _diners_of(token: str) -> list[dict[str, Any]]:
 
 
 def test_can_eat_is_trimmed_and_an_empty_one_is_not_written(owner: Principal) -> None:
-    _save(owner, services.AddDiner(_kong([" 스팸 ", "", "스팸"])))
-    assert _stored()[0]["can_eat"] == ["스팸"]
+    _save(owner, services.AddDiner(_kong([" 어묵 ", "", "어묵"])))
+    assert _stored()[0]["can_eat"] == ["어묵"]
 
-    _save(owner, services.UpdateDiner(_kong(["스팸"]), _kong([])))
+    _save(owner, services.UpdateDiner(_kong(["어묵"]), _kong([])))
 
     assert _stored() == [OLD]
 
@@ -137,11 +137,11 @@ def test_the_same_text_in_both_lists_of_one_person_is_refused_on_the_sent_list(
 
 
 def test_the_shared_list_may_hold_what_a_person_can_eat(owner: Principal) -> None:
-    _save(owner, services.UpdateHome(1, cannot_eat=["스팸"]))
+    _save(owner, services.UpdateHome(1, cannot_eat=["어묵"]))
 
-    _save(owner, services.AddDiner(_kong(["스팸"])))
+    _save(owner, services.AddDiner(_kong(["어묵"])))
 
-    assert _stored()[0]["can_eat"] == ["스팸"]
+    assert _stored()[0]["can_eat"] == ["어묵"]
 
 
 # ── 칸이 없던 행과 묶음 ─────────────────────────────────────────────────────
@@ -230,32 +230,32 @@ def test_get_pantry_always_gives_can_eat_and_the_shared_lists_have_none(token: s
 def test_a_call_without_can_eat_keeps_the_stored_value(
     token: str, unsent: dict[str, object]
 ) -> None:
-    result(_update(token, _sent(can_eat=["스팸"])))
+    result(_update(token, _sent(can_eat=["어묵"])))
 
     edited, added = {**_sent(cannot_eat="게"), **unsent}, {**_sent("첫째"), **unsent}
 
     saved = result(_update(token, edited, added))
 
     assert [(d["nickname"], d["can_eat"]) for d in _diners_of(token)] == [
-        ("콩이", ["스팸"]),
+        ("콩이", ["어묵"]),
         ("첫째", []),
     ]
-    assert saved["changes"][0]["after"]["diners"][0]["can_eat"] == ["스팸"]
+    assert saved["changes"][0]["after"]["diners"][0]["can_eat"] == ["어묵"]
 
 
 def test_an_old_call_that_changes_nothing_makes_no_batch(token: str) -> None:
-    result(_update(token, _sent(can_eat=["스팸"])))
+    result(_update(token, _sent(can_eat=["어묵"])))
 
     assert result(_update(token, _sent()))["batch"] is None
 
 
 def test_a_renamed_person_starts_empty_and_an_empty_list_clears(token: str) -> None:
-    result(_update(token, _sent(can_eat=["스팸"])))
+    result(_update(token, _sent(can_eat=["어묵"])))
 
     result(_update(token, _sent("둘째")))
     assert _diners_of(token)[0]["can_eat"] == []
 
-    result(_update(token, _sent(can_eat=["스팸"])))
+    result(_update(token, _sent(can_eat=["어묵"])))
     result(_update(token, _sent(can_eat=[])))
     assert _diners_of(token)[0]["can_eat"] == []
 
