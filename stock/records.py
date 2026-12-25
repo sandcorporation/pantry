@@ -121,6 +121,15 @@ class RemoveRecipe:
 
 
 @dataclass(frozen=True, slots=True)
+class Diner:
+    """먹는 사람 하나의 못 먹는 것·싫어하는 것. 로그인한 구성원과 잇지 않는다."""
+
+    nickname: str
+    cannot_eat: Sequence[str] = ()
+    dislikes: Sequence[str] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class UpdateHome:
     """집 정보의 보낸 칸만 고친다(`pantry.manage`). 목록은 전체를 바꾼다."""
 
@@ -130,6 +139,7 @@ class UpdateHome:
     cannot_eat: Sequence[str] | None = None
     dislikes: Sequence[str] | None = None
     tools: Sequence[str] | None = None
+    diners: Sequence[Diner] | None = None
 
 
 type RecordChange = (
@@ -173,6 +183,35 @@ def _lines(lines: Sequence[str], key: str, limit: int, wrong: dict[str, str]) ->
         wrong[key] = f"{MAX_ITEMS}개까지입니다."
     elif any(len(line) > limit for line in kept):
         wrong[key] = f"한 줄은 {limit}자까지입니다."
+    return kept
+
+
+def _diners(diners: Sequence[Diner], wrong: dict[str, str]) -> list[dict[str, object]]:
+    """거절 까닭은 몇 번째 사람의 어느 칸인지만 말한다. 별명과 목록의 값은 싣지 않는다."""
+    if len(diners) > MAX_ITEMS:
+        wrong["diners"] = f"사람은 {MAX_ITEMS}명까지입니다."
+        return []
+    kept: list[dict[str, object]] = []
+    seen: dict[str, int] = {}
+    for index, diner in enumerate(diners):
+        who, field = f"{index + 1}번째 사람", f"diners.{index}"
+        nickname = diner.nickname.strip()
+        if not nickname:
+            wrong[f"{field}.nickname"] = f"{who}의 별명을 적어 주세요."
+        elif len(nickname) > MAX_NAME:
+            wrong[f"{field}.nickname"] = f"{who}의 별명은 {MAX_NAME}자까지입니다."
+        elif (first := seen.setdefault(nickname, index)) != index:
+            wrong[f"{field}.nickname"] = f"{who}의 별명이 {first + 1}번째 사람과 겹칩니다."
+        lists: dict[str, list[str]] = {}
+        for key, label, sent in (
+            ("cannot_eat", "못 먹는 것", diner.cannot_eat),
+            ("dislikes", "싫어하는 것", diner.dislikes),
+        ):
+            said: dict[str, str] = {}
+            lists[key] = list(dict.fromkeys(_lines(sent, key, MAX_NAME, said)))
+            if said:
+                wrong[f"{field}.{key}"] = f"{who}의 {label}: {said[key]}"
+        kept.append({"nickname": nickname, **lists})
     return kept
 
 
@@ -238,6 +277,8 @@ def _home_values(change: UpdateHome) -> Values:
     for key in HOME_LISTS:
         if (sent := getattr(change, key)) is not None:
             values[key] = list(dict.fromkeys(_lines(sent, key, MAX_NAME, wrong)))
+    if change.diners is not None:
+        values["diners"] = _diners(change.diners, wrong)
     if wrong:
         raise Wrong(wrong)
     return values
@@ -275,7 +316,8 @@ def record_data(target: Target, row_id: str, values: Values) -> dict[str, object
     return {
         "id": row_id,
         "version": values["version"],
-        **{name: values[name] for name in target.fields},
+        # 칸이 생기기 전의 묶음에는 그 칸이 없다.
+        **{name: values[name] for name in target.fields if name in values},
     }
 
 

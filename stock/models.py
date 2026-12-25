@@ -189,6 +189,10 @@ class HomeInfo(TenantScoped):
     cannot_eat = models.JSONField(default=list, blank=True)
     dislikes = models.JSONField(default=list, blank=True)
     tools = models.JSONField(default=list, blank=True)
+    # 사람별 못 먹는 것·싫어하는 것: `[{"nickname", "cannot_eat", "dislikes"}]`. 로그인한 구성원과
+    # 잇지 않는다. `cannot_eat`·`dislikes` 칸은 「모두」의 것이다. DB 기본값은 이 칸을 모르는 이전
+    # 이미지가 행을 더해도 실패하지 않게 둔다.
+    diners = models.JSONField(default=list, blank=True, db_default=[])
     version = models.PositiveIntegerField(default=1)
 
     _renamed = False

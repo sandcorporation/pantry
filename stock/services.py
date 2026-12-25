@@ -25,6 +25,7 @@ from stock.models import Amount, Batch, Change, ShoppingItem, StockItem, amount_
 # 다른 종류의 변경도 호출하는 쪽은 여기서 가져간다.
 from stock.records import AddCook as AddCook
 from stock.records import AddRecipe as AddRecipe
+from stock.records import Diner as Diner
 from stock.records import Ingredient as Ingredient
 from stock.records import RecordChange, find_row, record_data
 from stock.records import RemoveCook as RemoveCook

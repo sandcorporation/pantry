@@ -51,19 +51,19 @@
     });
   });
 
-  // 재료 줄 더하기·빼기 — 스크립트가 없으면 같은 단추가 폼을 보낸다.
-  var ingredients = $("#ingrs");
-  if (ingredients) {
+  // 줄(재료, 사람) 더하기·빼기 — 스크립트가 없으면 같은 단추가 폼을 보낸다.
+  var rows = $("[data-rows]");
+  if (rows) {
     $("[data-add-row]").addEventListener("click", function (event) {
       event.preventDefault();
-      ingredients.appendChild($("#ingr-row").content.cloneNode(true));
-      ingredients.lastElementChild.querySelector("input").focus();
+      rows.appendChild($("[data-row-template]").content.cloneNode(true));
+      rows.lastElementChild.querySelector("input").focus();
     });
-    ingredients.addEventListener("click", function (event) {
+    rows.addEventListener("click", function (event) {
       var button = event.target.closest("[data-del-row]");
       if (!button) return;
       event.preventDefault();
-      var row = button.closest(".pt-ingr");
+      var row = button.closest("[data-row]");
       var next = row.nextElementSibling || row.previousElementSibling;
       row.remove();
       (next ? next.querySelector("[data-del-row]") : $("[data-add-row]")).focus();

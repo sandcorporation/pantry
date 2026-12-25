@@ -23,7 +23,8 @@ NO_HOME_SUB = "subject-raw-51d2be"
 EMAIL = "audit-person@example.test"
 ARG = "감사금지인자7q"
 AVOID_FOOD = "감사금지못먹는것7q"
-FORBIDDEN = (SUB, NO_HOME_SUB, EMAIL, ARG, AVOID_FOOD)
+NICKNAME = "감사금지별명7q"
+FORBIDDEN = (SUB, NO_HOME_SUB, EMAIL, ARG, AVOID_FOOD, NICKNAME)
 
 
 def _write_avoid_foods(owner: User) -> None:
@@ -33,7 +34,8 @@ def _write_avoid_foods(owner: User) -> None:
     """
     with at_home(owner) as principal:
         version = records.home_info(principal).version
-        change = services.UpdateHome(version=version, cannot_eat=[AVOID_FOOD])
+        diner = services.Diner(NICKNAME, [AVOID_FOOD], [AVOID_FOOD])
+        change = services.UpdateHome(version=version, cannot_eat=[AVOID_FOOD], diners=[diner])
         services.apply_changes(principal, [change])
         assert records.home_info(principal).cannot_eat == [AVOID_FOOD]
 

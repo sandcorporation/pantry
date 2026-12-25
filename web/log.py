@@ -28,10 +28,11 @@ SHOWN = 5
 HOME_LABELS = [
     ("name", "이름"),
     ("people", "인원"),
-    ("cannot_eat", "못 먹는 것"),
-    ("dislikes", "싫어하는 것"),
+    ("cannot_eat", "모두 · 못 먹는 것"),
+    ("dislikes", "모두 · 싫어하는 것"),
     ("tools", "조리 도구"),
 ]
+DINER_LABELS = [("cannot_eat", "못 먹는 것"), ("dislikes", "싫어하는 것")]
 
 type Row = dict[str, Any]
 # (이전, 이후). 이전이 None 이면 이후만 적는다.
@@ -128,17 +129,47 @@ def _edited(target: str, before: Row, after: Row) -> list[Part]:
     return [pair for pair in pairs if pair[0] != pair[1]] + parts
 
 
+def _joined(values: list[str]) -> str:
+    return ", ".join(values) or "없음"
+
+
+def _diner_lines(before: list[Row], after: list[Row]) -> list[Line]:
+    """별명이 같으면 같은 사람으로 본다."""
+    old = {diner["nickname"]: diner for diner in before}
+    new = {diner["nickname"]: diner for diner in after}
+    lines: list[Line] = []
+    for name in {**new, **old}:
+        was, is_ = old.get(name), new.get(name)
+        if was is not None and is_ is not None:
+            lines += [
+                Line(f"{name} · {label}", "", ((_joined(was[key]), _joined(is_[key])),))
+                for key, label in DINER_LABELS
+                if was[key] != is_[key]
+            ]
+            continue
+        held = is_ or was
+        assert held is not None
+        words = ["더함" if was is None else "뺌"]
+        words += [f"{label} {_joined(held[key])}" for key, label in DINER_LABELS]
+        lines.append(Line(f"사람 · {name}", "", tuple((None, word) for word in words)))
+    return lines or [Line("사람별", "", ((None, "순서 바꿈"),))]
+
+
 def _home_lines(before: Row, after: Row) -> list[Line]:
     def shown(key: str, value: Any) -> str:
         if isinstance(value, list):
-            return ", ".join(value) or "없음"
+            return _joined(value)
         return f"{value}명" if key == "people" else str(value)
 
-    return [
+    # 사람 목록이 생기기 전의 묶음에는 `diners` 가 없다.
+    lines = [
         Line(label, "", ((shown(key, before[key]), shown(key, after[key])),))
         for key, label in HOME_LABELS
         if before[key] != after[key]
     ]
+    if before.get("diners") != after.get("diners"):
+        lines += _diner_lines(before.get("diners", []), after.get("diners", []))
+    return lines
 
 
 def _lines(change: RowChange, undo: bool, replaced: set[str]) -> list[Line]:
