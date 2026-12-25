@@ -20,4 +20,4 @@ RUN PRIVACY_URL=x TERMS_URL=x PRIVACY_DATE=2000-01-01 TERMS_DATE=2000-01-01 \
 RUN useradd --system --uid 10001 app
 USER app
 EXPOSE 8000
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--no-control-socket", "--access-logfile", "-"]
+CMD ["gunicorn", "--config", "config/gunicorn_conf.py", "config.wsgi:application"]
