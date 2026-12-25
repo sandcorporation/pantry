@@ -3,6 +3,7 @@
 import json
 import logging
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -160,17 +161,164 @@ def test_fifty_diners_with_fifty_characters_are_accepted(owner: Principal) -> No
     assert len(_diners()) == 50
 
 
-def test_family_reads_diners_but_does_not_change_them(idp: Idp, owner_user: User) -> None:
-    with at_home(owner_user) as owner:
-        _save(owner, services.UpdateHome(1, diners=[ME]))
+def test_family_changes_and_undoes_diners_and_the_home(idp: Idp, owner_user: User) -> None:
     family_user = idp.login(Client(), "family")
     join(family_user, Tenant.objects.get(), "family")
 
     with at_home(family_user) as family:
-        assert records.home_info(family).diners[0]["nickname"] == "나"
-        with pytest.raises(NotPermitted, match="집주인만 고칩니다"):
-            services.apply_changes(family, [services.UpdateHome(2, diners=[])])
-        assert _names() == ["나"]
+        added = _save(family, services.AddDiner(MATE))
+        changed = _save(
+            family,
+            services.UpdateHome(2, name="새 집", people=3, cannot_eat=["우유"], tools=["오븐"]),
+        )
+        services.undo(family, changed)
+        services.undo(family, added)
+
+        info = records.home_info(family)
+        assert (info.name, info.people, info.cannot_eat, info.tools, _diners()) == (
+            "우리 집",
+            2,
+            [],
+            [],
+            [],
+        )
+        assert history.list_changes(family)[0].undoable
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        services.UpdateHome(2, people=5),
+        services.AddDiner(MATE),
+        services.UpdateDiner(ME, MATE),
+        services.RemoveDiner(ME),
+    ],
+    ids=["home", "add", "update", "remove"],
+)
+def test_the_service_needs_the_write_scope_for_every_home_change(
+    owner: Principal, change: services.AnyChange
+) -> None:
+    batch = _save(owner, services.AddDiner(ME))
+    reader = replace(owner, scopes=frozenset({"pantry.read", "pantry.manage"}))
+
+    with pytest.raises(NotPermitted):
+        services.apply_changes(reader, [change])
+    with pytest.raises(NotPermitted):
+        services.undo(reader, batch)
+
+    assert (_names(), HomeInfo.objects.get().people, Batch.objects.count()) == (["나"], 2, 1)
+
+
+# ── 한 사람씩 ────────────────────────────────────────────────────────────────
+
+
+def test_one_person_is_changed_in_the_latest_list_whatever_the_version(owner: Principal) -> None:
+    _save(owner, services.AddDiner(ME))
+    _save(owner, services.AddDiner(MATE))
+    _save(owner, services.UpdateHome(3, people=3))
+
+    _save(owner, services.UpdateDiner(ME, services.Diner(" 콩이 ", ["게", "게", ""], [])))
+    _save(owner, services.AddDiner(services.Diner("첫째")))
+
+    assert _diners() == [
+        {"nickname": "콩이", "cannot_eat": ["게"], "dislikes": []},
+        {"nickname": "짝", "cannot_eat": ["새우"], "dislikes": []},
+        {"nickname": "첫째", "cannot_eat": [], "dislikes": []},
+    ]
+    assert HomeInfo.objects.get().version == 6
+
+    _save(owner, services.RemoveDiner(MATE))
+    assert _names() == ["콩이", "첫째"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        services.UpdateDiner(ME, services.Diner("나", ["게"])),
+        services.RemoveDiner(ME),
+        services.UpdateDiner(services.Diner("첫째"), services.Diner("첫째", ["게"])),
+        services.RemoveDiner(services.Diner("첫째")),
+        services.AddDiner(services.Diner("콩이"), again="나"),
+    ],
+    ids=["changed-update", "changed-remove", "gone-update", "gone-remove", "came-back"],
+)
+def test_a_person_changed_or_gone_since_read_is_a_conflict(
+    owner: Principal, change: services.AnyChange
+) -> None:
+    _save(owner, services.UpdateHome(1, diners=[services.Diner("나", ["우유"]), MATE]))
+    held = _diners()
+
+    with pytest.raises(services.ChangesConflict) as caught:
+        services.apply_changes(owner, [change])
+
+    assert [(p.field, p.rows) for p in caught.value.problems] == [("diner", ())]
+    assert _diners() == held
+
+
+def test_a_taken_nickname_is_refused_on_its_field(owner: Principal) -> None:
+    _save(owner, services.UpdateHome(1, diners=[ME, MATE]))
+
+    for change in (
+        services.AddDiner(services.Diner(" 짝 ")),
+        services.UpdateDiner(ME, services.Diner("짝", ["땅콩"], ["가지"])),
+    ):
+        with pytest.raises(services.ChangesRejected) as caught:
+            services.apply_changes(owner, [change])
+        assert [(p.field, p.reason) for p in caught.value.problems] == [
+            ("nickname", "이미 있는 별명입니다.")
+        ]
+
+    assert _names() == ["나", "짝"]
+
+
+def test_a_fifty_first_person_is_refused(owner: Principal) -> None:
+    _save(owner, services.UpdateHome(1, diners=[services.Diner(str(n)) for n in range(50)]))
+
+    with pytest.raises(services.ChangesRejected) as caught:
+        services.apply_changes(owner, [services.AddDiner(ME)])
+
+    assert [p.field for p in caught.value.problems] == ["diners"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        services.AddDiner(services.Diner(NICK, [AVOID * 9], [HATE])),
+        services.AddDiner(services.Diner(NICK, [AVOID], [HATE])),
+        services.UpdateDiner(services.Diner(NICK, [AVOID]), services.Diner(NICK, [], [HATE])),
+        services.RemoveDiner(services.Diner(NICK, [AVOID], [])),
+    ],
+    ids=["too-long", "taken", "conflict", "conflict-remove"],
+)
+def test_refused_person_changes_carry_no_values(
+    owner: Principal, caplog: pytest.LogCaptureFixture, change: services.AnyChange
+) -> None:
+    _save(owner, services.AddDiner(services.Diner(NICK, [AVOID], [HATE])))
+    caplog.set_level(logging.DEBUG)
+
+    with pytest.raises((services.ChangesRejected, services.ChangesConflict)) as caught:
+        services.apply_changes(owner, [change])
+
+    error = caught.value
+    answered = f"{error} {error.fields} {error.extra}"
+    audited = str(list(AuditEvent._base_manager.values()))
+    for value in (NICK, AVOID, HATE):
+        assert value not in answered
+        assert value not in audited
+        assert value not in caplog.text
+
+
+def test_person_batches_are_undone_latest_first(owner: Principal) -> None:
+    added = _save(owner, services.AddDiner(ME))
+    other = _save(owner, services.AddDiner(MATE))
+
+    with pytest.raises(UndoBlocked) as caught:
+        services.undo(owner, added)
+    assert caught.value.batches == [other]
+
+    services.undo(owner, other)
+    services.undo(owner, added)
+    assert _names() == []
 
 
 # ── 되돌리기 ─────────────────────────────────────────────────────────────────
@@ -361,6 +509,13 @@ def test_mcp_descriptions_say_how_the_list_is_replaced_and_read(token: str) -> N
         "못 먹는 것은 반드시 빼고, 싫어하는 것은 되도록 피한다",
     ):
         assert rule in said
+    assert "집주인" not in update and "집주인" not in str(schema)
+    for text in (update, said):
+        assert "말하는 사람의 별명을 모르면 여쭙는다" in text
+        assert "「나」나 「짝」처럼 말하는 사람에 따라 달라지는 말은" in text
+        assert "별명으로 저장하지 않는다" in text
+        assert "각자 AI 를 쓰면 누구인지 알 수 없" in text
+        assert "시키지 않으면 바꾸지 않는다" in text
 
 
 # ── 집과 함께 지워진다 ───────────────────────────────────────────────────────

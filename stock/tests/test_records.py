@@ -9,7 +9,6 @@ from django.contrib.auth.models import User
 from django.test import Client
 from django.utils.timezone import localdate
 from sandcorp_kit.core import clock
-from sandcorp_kit.core.errors import NotPermitted
 from sandcorp_kit.core.models import Tenant
 from sandcorp_kit.core.principal import Principal
 
@@ -197,7 +196,7 @@ def test_the_owner_changes_the_home_and_undoes_it(owner: Principal) -> None:
     assert Tenant.objects.get().name == "우리 집"
 
 
-def test_family_reads_but_neither_changes_nor_undoes_the_home(
+def test_family_changes_and_undoes_the_home(
     owner_user: User, family_user: User, caplog: pytest.LogCaptureFixture
 ) -> None:
     with at_home(owner_user) as owner:
@@ -206,32 +205,31 @@ def test_family_reads_but_neither_changes_nor_undoes_the_home(
         )
 
     with at_home(family_user) as family:
-        assert records.home_info(family).cannot_eat == [AVOID]
-        with pytest.raises(NotPermitted, match="집주인만 고칩니다"):
-            services.apply_changes(family, [services.UpdateHome(2, people=5)])
-        with pytest.raises(NotPermitted, match="집주인만 되돌립니다"):
+        _save(family, services.UpdateHome(2, people=5))
+        with pytest.raises(UndoBlocked):
             services.undo(family, batch)
-        assert records.home_info(family).cannot_eat == [AVOID]
-        assert records.home_info(family).people == 2
-        assert CookLog.objects.exists()
-        assert Batch.objects.count() == 1
+        services.undo(family, batch + 1)
+        services.undo(family, batch)
+        info = records.home_info(family)
+        assert (info.cannot_eat, info.people) == ([], 2)
+        assert not CookLog.objects.exists()
 
     with at_home(owner_user) as owner, pytest.raises(services.ChangesConflict):
         services.apply_changes(owner, [services.UpdateHome(1, cannot_eat=["x"])])
     assert AVOID not in caplog.text
 
 
-def test_mcp_undoes_a_batch_with_records_and_keeps_family_off_the_home(
+def test_mcp_family_undoes_a_batch_with_the_home(
     idp: Idp, owner_user: User, family_user: User
 ) -> None:
     with at_home(owner_user) as owner:
         cooked = _save(owner, services.AddCook(menu="죽"), services.AddRecipe("죽", 1))
         home = _save(owner, services.UpdateHome(1, people=4))
 
-    refused = call(idp.token("family"), "undo_change", {"batch": home}).json()["result"]
+    undone_home = result(call(idp.token("family"), "undo_change", {"batch": home}))
     undone = result(call(idp.token("family"), "undo_change", {"batch": cooked}))
 
-    assert refused["isError"] and "집주인만" in refused["content"][0]["text"]
+    assert [change["target"] for change in undone_home["changes"]] == ["home"]
     assert sorted(change["target"] for change in undone["changes"]) == ["cook", "recipe"]
     seen = result(call(idp.token("owner"), "get_pantry"))["home"]
-    assert (seen["name"], seen["people"]) == ("우리 집", 4)
+    assert (seen["name"], seen["people"]) == ("우리 집", 2)

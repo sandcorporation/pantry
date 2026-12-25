@@ -11,26 +11,28 @@ from typing import Any
 
 from django.db.models import QuerySet
 from django.utils.timezone import localdate
-from sandcorp_kit.audit.security import deny
 from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.errors import Conflict, InvalidArgs, NotFound
 from sandcorp_kit.core.models import TenantScoped
 from sandcorp_kit.core.principal import Principal
-from sandcorp_kit.perm.check import check, require
+from sandcorp_kit.perm.check import require
 
 from stock import batches
-from stock.batches import HOME, SHOPPING, STOCK, TARGETS, Draft, Saved, Target, Values
-from stock.models import Amount, Batch, Change, ShoppingItem, StockItem, amount_text
+from stock.batches import SHOPPING, STOCK, TARGETS, Draft, Saved, Target, Values
+from stock.models import Amount, Batch, ShoppingItem, StockItem, amount_text
 
 # 다른 종류의 변경도 호출하는 쪽은 여기서 가져간다.
 from stock.records import AddCook as AddCook
+from stock.records import AddDiner as AddDiner
 from stock.records import AddRecipe as AddRecipe
 from stock.records import Diner as Diner
 from stock.records import Ingredient as Ingredient
 from stock.records import RecordChange, find_row, record_data
 from stock.records import RemoveCook as RemoveCook
+from stock.records import RemoveDiner as RemoveDiner
 from stock.records import RemoveRecipe as RemoveRecipe
 from stock.records import UpdateCook as UpdateCook
+from stock.records import UpdateDiner as UpdateDiner
 from stock.records import UpdateHome as UpdateHome
 from stock.records import UpdateRecipe as UpdateRecipe
 from stock.records import Wrong as _Wrong
@@ -586,6 +588,9 @@ def _label(change: AnyChange) -> str:
     """거절 문장에 적을 이름."""
     if isinstance(change, UpdateHome):
         return "집 정보"
+    # 별명은 거절 문장에 싣지 않는다.
+    if isinstance(change, AddDiner | UpdateDiner | RemoveDiner):
+        return "사람"
     if name := getattr(change, "name", None) or getattr(change, "menu", None):
         return str(name).strip()
     item_id = getattr(change, "item_id", None)
@@ -625,12 +630,6 @@ def _take_off_shopping(draft: Draft, changes: Sequence[AnyChange]) -> None:
 # ── 쓰기와 읽기 ──────────────────────────────────────────────────────────────
 
 
-def _require_manage(principal: Principal, message: str) -> None:
-    """집 정보를 바꾸는 일은 `pantry.manage`(집주인). 거부는 보안 기록에 남는다."""
-    if not check(principal, "pantry.manage"):
-        raise deny("pantry.manage", message=message)
-
-
 def apply_changes(
     principal: Principal, changes: Sequence[AnyChange], *, request_key: str = ""
 ) -> Saved:
@@ -641,10 +640,7 @@ def apply_changes(
     MCP 로 들어온 `AddStock` 은 산 것이다: 최근에 들어온 같은 이름이 있으면 거절하고(`separate` 면
     더한다), 저장할 때 장보기의 같은 이름 줄을 뺀다. 웹의 더하기는 사람이 목록을 보고 하므로 둘 다
     하지 않는다."""
-    if any(isinstance(change, UpdateHome) for change in changes):
-        _require_manage(principal, "집 정보는 집주인만 고칩니다.")
-    if not changes or not all(isinstance(change, UpdateHome) for change in changes):
-        require(principal, "pantry.write")
+    require(principal, "pantry.write")
     if len(request_key) > MAX_REQUEST_KEY:
         raise InvalidArgs(
             f"요청 키는 {MAX_REQUEST_KEY}자까지입니다.", fields={"request_key": ["too_long"]}
@@ -692,8 +688,6 @@ def undo(principal: Principal, batch_id: int) -> Saved:
         batch = Batch.objects.filter(pk=batch_id).first() if 0 < batch_id < 2**63 else None
         if batch is None:
             raise NotFound("그 묶음이 없습니다.")
-        if Change.objects.filter(batch=batch, target=HOME.key).exists():
-            _require_manage(principal, "집 정보가 든 묶음은 집주인만 되돌립니다.")
         batches.revert(draft, batch)
         return draft.commit(undoes=batch)
 

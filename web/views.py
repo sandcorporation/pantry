@@ -18,7 +18,7 @@ from sandcorp_kit.perm.check import current_principal
 
 from accounts import homes
 from stock import services
-from stock.batches import UndoBlocked
+from stock.batches import STOCK, UndoBlocked
 from web import stock
 from web.forms import HomeForm
 from web.middleware import CANCELLED, FAILED
@@ -109,7 +109,10 @@ def undo(request: HttpRequest, batch_id: int) -> HttpResponse:
         if saved.kept:
             names = with_eun(", ".join(saved.kept))
             text += f" {names} 장보기에 이미 있어 그대로 뒀습니다."
-        tell(request, text)
+        # 식재료가 다른 구역으로 돌아가도 재고 화면은 그 줄에 초점을 준다.
+        restored = (row.id for row in saved.changes if row.target == STOCK.key and row.after)
+        item_id = next(restored, None)
+        tell(request, text, focus="" if item_id is None else f"st-{item_id}")
     # 기록에서 눌렀으면 그 묶음으로 돌아간다 — 초점도 거기에 간다.
     if target == reverse("log-changes"):
         target += f"#batch-{batch_id}"

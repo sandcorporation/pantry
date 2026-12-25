@@ -51,7 +51,7 @@
     });
   });
 
-  // 줄(재료, 사람) 더하기·빼기 — 스크립트가 없으면 같은 단추가 폼을 보낸다.
+  // 줄(재료) 더하기·빼기 — 스크립트가 없으면 같은 단추가 폼을 보낸다.
   var rows = $("[data-rows]");
   if (rows) {
     $("[data-add-row]").addEventListener("click", function (event) {
@@ -87,9 +87,6 @@
         shelf.hidden = !shown;
         found += shown;
       });
-      $$(".pt-shelves > div").forEach(function (column) { column.hidden = !column.querySelector(".pt-shelf:not([hidden])"); });
-      var columns = $$(".pt-shelves > div:not([hidden])").length;
-      $(".pt-shelves").classList.toggle("pt-shelves--one", columns < 2);
       $("#no-match").hidden = found > 0;
       clearTimeout(timer);
       timer = setTimeout(function () { say("live", found ? found + "가지" : "찾는 식재료가 없습니다."); }, 500);

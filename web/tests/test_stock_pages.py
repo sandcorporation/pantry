@@ -1,6 +1,7 @@
 """집 만들기와 재고 화면. 규칙 자체는 `stock/tests` 가 본다."""
 
-from datetime import timedelta
+import re
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -9,8 +10,8 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import DatabaseError
 from django.test import Client
-from django.utils.timezone import localdate
-from sandcorp_kit.core.clock import now
+from django.utils.timezone import localdate, make_aware
+from sandcorp_kit.core.clock import FixedClock, now, use_clock
 
 from accounts import homes
 from accounts.identity import find_or_create_user
@@ -103,26 +104,99 @@ def test_a_failed_home_save_keeps_the_input(monkeypatch: pytest.MonkeyPatch) -> 
     assert 'value="바다집"' in page(response)
 
 
-def test_stock_is_grouped_by_place_earliest_first_with_words_for_expiry() -> None:
+def shelves(html: str) -> list[tuple[str, int, list[str]]]:
+    """화면의 (구역 이름, 적힌 개수, 식재료 이름) 을 읽는 차례대로."""
+    return [
+        (
+            title,
+            int(body.split('class="pt-count">')[1].split("<")[0]),
+            re.findall(r'data-name="([^"]*)"', body),
+        )
+        for title, body in re.findall(
+            r'<section class="pt-shelf" aria-label="([^"]*)">(.*?)</section>', html, re.S
+        )
+    ]
+
+
+def line(html: str, name: str) -> str:
+    return html.split(f'data-name="{name}"')[1].split("</li>")[0]
+
+
+@pytest.fixture
+def christmas() -> Any:
+    with use_clock(FixedClock(make_aware(datetime(2026, 12, 25, 12)))):
+        yield
+
+
+@pytest.mark.usefixtures("christmas")
+def test_shelves_stack_with_the_ones_to_eat_first_on_top() -> None:
     web, user = signed_in()
-    put(user, "나중우유", 30, place="냉장")
-    put(user, "지난햄", -2, place="냉장")
-    put(user, "내일두부", 1, place="냉장", expires_estimated=True)
-    put(user, "얼린만두", place="냉동")
-    put(user, "감자", place="실온")
     put(user, "어딘가김", amount=Amount.LITTLE)
+    put(user, "감자", place="실온")
+    put(user, "얼린만두", 30, place="냉동")
+    put(user, "여드레우유", 8, place="냉장")
+    put(user, "이레햄", 7, place="냉장", expires_estimated=True)  # 1/1
+    put(user, "오늘김치", 0, place="냉동")
+    put(user, "지난빵", -2)
+    put(user, "없는간장", -5, place="실온", amount=Amount.NONE)
+    put(user, "기한없는쌀", place="냉장")
 
     html = page(web.get("/"))
 
-    order = ["지난햄", "내일두부", "나중우유", "얼린만두", "감자", "어딘가김"]
-    positions = [html.index(f'data-name="{name}"') for name in order]
-    assert positions == sorted(positions)
-    for title in ("냉장", "냉동", "실온", "보관할 곳 안 정함"):
-        assert f'aria-label="{title}"' in html
-    assert "2일 지남" in html
-    assert "내일까지" in html
-    assert "<small>예상</small>" in html
-    assert "지남 1" in html and "임박 1" in html
+    assert shelves(html) == [
+        ("먼저 먹을 것", 3, ["지난빵", "오늘김치", "이레햄"]),
+        ("냉장", 2, ["여드레우유", "기한없는쌀"]),
+        ("냉동", 1, ["얼린만두"]),
+        ("실온", 2, ["감자", "없는간장"]),
+        ("보관할 곳 안 정함", 1, ["어딘가김"]),
+    ]
+    assert "우리 집 · 9가지" in html
+    ids = re.findall(r'id="(st-\d+)"', html)
+    assert len(ids) == len(set(ids)) == 9
+
+
+@pytest.mark.usefixtures("christmas")
+def test_only_the_first_shelf_says_where_and_flags_count_what_it_shows() -> None:
+    web, user = signed_in()
+    put(user, "지난빵", -2)
+    put(user, "내일두부", 1, place="냉장", expires_estimated=True)
+    put(user, "이레햄", 7, place="실온")
+    put(user, "없는간장", -5, place="실온", amount=Amount.NONE)
+
+    html = page(web.get("/"))
+
+    for name, place in [("지난빵", "보관할 곳 안 정함"), ("내일두부", "냉장"), ("이레햄", "실온")]:
+        assert f'class="pt-row-place">{place}</span>' in line(html, name)
+    assert html.count("pt-row-place") == 3
+    assert "2일 지남" in line(html, "지난빵")
+    assert "내일까지" in line(html, "내일두부") and "<small>예상</small>" in line(html, "내일두부")
+    assert "sc-badge" not in line(html, "이레햄") + line(html, "없는간장")
+    assert html.count("지남 1") == 1 and html.count("임박 1") == 1
+
+
+@pytest.mark.usefixtures("christmas")
+def test_empty_shelves_are_left_out() -> None:
+    web, user = signed_in()
+    put(user, "감자", place="실온")
+
+    assert shelves(page(web.get("/"))) == [("실온", 1, ["감자"])]
+
+
+@pytest.mark.usefixtures("christmas")
+def test_a_line_that_moves_shelves_keeps_the_focus_after_save_and_undo() -> None:
+    web, user = signed_in()
+    item_id = put(user, "햄", 30, place="냉장")
+    focused = f'id="st-{item_id}" href="/stock/{item_id}/" autofocus'
+    soon = (localdate(now()) + timedelta(days=2)).isoformat()
+
+    form = fields(name="햄", due="print", date=soon)
+    saved = page(web.post(f"/stock/{item_id}/", form, follow=True))
+    assert shelves(saved) == [("먼저 먹을 것", 1, ["햄"])]
+    assert focused in saved
+
+    undone = page(web.post(undo_url(saved), {"next": "/"}, follow=True))
+    assert shelves(undone) == [("냉장", 1, ["햄"])]
+    assert focused in undone
 
 
 def test_add_edit_use_and_remove_from_the_drawer() -> None:

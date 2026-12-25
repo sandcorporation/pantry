@@ -4,14 +4,13 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sandcorp_kit.core.principal import Principal
-from sandcorp_kit.perm.check import check, require
+from sandcorp_kit.perm.check import require
 
 from accounts.names import member_name
 from stock import batches, services
-from stock.batches import HOME, RowChange
+from stock.batches import RowChange
 from stock.models import Batch
 
-HOME_ONLY = "집주인만 되돌릴 수 있습니다."
 LATER_CHANGED = "뒤에 같은 것을 고쳐 되돌릴 수 없습니다."
 MAX_BATCHES = 500
 
@@ -56,7 +55,6 @@ def list_changes(principal: Principal, *, limit: int = 20) -> list[Entry]:
     )
     changes = {batch.pk: sorted(batch.changes.all(), key=lambda c: c.pk) for batch in found}
     standings = batches.standings(changes)
-    manages = check(principal, "pantry.manage")
     entries = []
     for batch in found:
         standing = standings[batch.pk]
@@ -65,8 +63,6 @@ def list_changes(principal: Principal, *, limit: int = 20) -> list[Entry]:
         first: tuple[int, ...] = ()
         if undone:
             pass
-        elif not manages and any(c.target == HOME.key for c in changes[batch.pk]):
-            reason = HOME_ONLY
         elif standing.differs:
             first = standing.first
             reason = LATER_CHANGED if first else batches.CHANGED

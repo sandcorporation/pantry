@@ -93,7 +93,7 @@ def test_a_rename_whose_old_name_another_line_took_gives_the_reason(owner: Princ
     assert entry.first == ()
 
 
-def test_family_sees_a_home_batch_as_not_undoable(owner_user: User, idp: Idp) -> None:
+def test_family_sees_a_home_batch_as_undoable(owner_user: User, idp: Idp) -> None:
     with at_home(owner_user) as principal:
         saved = save(principal, records.UpdateHome(1, people=3))
     family = find_or_create_user(idp.web.issuer, "sub-2")
@@ -102,10 +102,8 @@ def test_family_sees_a_home_batch_as_not_undoable(owner_user: User, idp: Idp) ->
 
     with at_home(family) as principal:
         entry = entries(principal)[saved.batch or 0]
-        assert entry.reason == "집주인만 되돌릴 수 있습니다."
+        assert entry.undoable and entry.reason == ""
         assert not entry.mine
-    with at_home(owner_user) as principal:
-        assert entries(principal)[saved.batch or 0].undoable
 
 
 def test_a_withdrawn_member_is_shown_without_a_name(owner: Principal) -> None:

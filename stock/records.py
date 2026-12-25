@@ -3,7 +3,7 @@
 쓰기는 `stock.services.apply_changes` 가 이 모듈의 `apply` 를 불러 다른 변경과 한 묶음으로 저장한다.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -54,9 +54,7 @@ def find_row[M: TenantScoped](
 def _same_version(draft: Draft, target: Target, row: TenantScoped, version: int | None) -> None:
     stored = draft.stored(target, row)
     if version is not None and stored is not None and version != stored["version"]:
-        # 집 정보는 집주인만 고친다 — 먼저 고친 것이 다른 창의 자기일 수 있다.
-        reason = "먼저 바뀐 내용이 있습니다." if target is HOME else "다른 사람이 먼저 고쳤습니다."
-        raise Wrong({"version": reason}, [row], True, target)
+        raise Wrong({"version": "다른 사람이 먼저 고쳤습니다."}, [row], True, target)
 
 
 # ── 변경의 꼴 ────────────────────────────────────────────────────────────────
@@ -131,7 +129,7 @@ class Diner:
 
 @dataclass(frozen=True, slots=True)
 class UpdateHome:
-    """집 정보의 보낸 칸만 고친다(`pantry.manage`). 목록은 전체를 바꾼다."""
+    """집 정보의 보낸 칸만 고친다. 목록은 전체를 바꾼다."""
 
     version: int
     name: str | None = None
@@ -142,8 +140,39 @@ class UpdateHome:
     diners: Sequence[Diner] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class AddDiner:
+    """사람 한 명을 더한다. 사람 셋의 변경은 집 정보의 판을 견주지 않는다.
+
+    `again` 은 뺀 줄 알고 다시 더하는 사람의 별명이다. 그 별명이 도로 있으면 충돌이다."""
+
+    diner: Diner
+    again: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateDiner:
+    """한 사람을 고친다. `read` 는 고치기 전에 읽은 그 사람이고, 별명으로 찾는다."""
+
+    read: Diner
+    diner: Diner
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveDiner:
+    read: Diner
+
+
+type DinerChange = AddDiner | UpdateDiner | RemoveDiner
 type RecordChange = (
-    AddCook | UpdateCook | RemoveCook | AddRecipe | UpdateRecipe | RemoveRecipe | UpdateHome
+    AddCook
+    | UpdateCook
+    | RemoveCook
+    | AddRecipe
+    | UpdateRecipe
+    | RemoveRecipe
+    | UpdateHome
+    | DinerChange
 )
 
 
@@ -186,33 +215,85 @@ def _lines(lines: Sequence[str], key: str, limit: int, wrong: dict[str, str]) ->
     return kept
 
 
+def _diner(diner: Diner) -> tuple[dict[str, object], dict[str, str]]:
+    """저장할 꼴과 틀린 칸. 거절 까닭에 별명과 목록의 값을 싣지 않는다."""
+    wrong: dict[str, str] = {}
+    nickname = diner.nickname.strip()
+    if not nickname:
+        wrong["nickname"] = "별명을 적어 주세요."
+    elif len(nickname) > MAX_NAME:
+        wrong["nickname"] = f"별명은 {MAX_NAME}자까지입니다."
+    kept: dict[str, object] = {"nickname": nickname}
+    for key, sent in (("cannot_eat", diner.cannot_eat), ("dislikes", diner.dislikes)):
+        kept[key] = list(dict.fromkeys(_lines(sent, key, MAX_NAME, wrong)))
+    return kept, wrong
+
+
 def _diners(diners: Sequence[Diner], wrong: dict[str, str]) -> list[dict[str, object]]:
-    """거절 까닭은 몇 번째 사람의 어느 칸인지만 말한다. 별명과 목록의 값은 싣지 않는다."""
+    """목록 전체. 거절 까닭은 몇 번째 사람의 어느 칸인지를 말한다."""
     if len(diners) > MAX_ITEMS:
         wrong["diners"] = f"사람은 {MAX_ITEMS}명까지입니다."
         return []
+    labels = {"cannot_eat": "못 먹는 것: ", "dislikes": "싫어하는 것: "}
     kept: list[dict[str, object]] = []
-    seen: dict[str, int] = {}
+    seen: dict[object, int] = {}
     for index, diner in enumerate(diners):
         who, field = f"{index + 1}번째 사람", f"diners.{index}"
-        nickname = diner.nickname.strip()
-        if not nickname:
-            wrong[f"{field}.nickname"] = f"{who}의 별명을 적어 주세요."
-        elif len(nickname) > MAX_NAME:
-            wrong[f"{field}.nickname"] = f"{who}의 별명은 {MAX_NAME}자까지입니다."
-        elif (first := seen.setdefault(nickname, index)) != index:
+        values, said = _diner(diner)
+        for key, reason in said.items():
+            wrong[f"{field}.{key}"] = f"{who}의 {labels.get(key, '')}{reason}"
+        if "nickname" not in said and (first := seen.setdefault(values["nickname"], index)) < index:
             wrong[f"{field}.nickname"] = f"{who}의 별명이 {first + 1}번째 사람과 겹칩니다."
-        lists: dict[str, list[str]] = {}
-        for key, label, sent in (
-            ("cannot_eat", "못 먹는 것", diner.cannot_eat),
-            ("dislikes", "싫어하는 것", diner.dislikes),
-        ):
-            said: dict[str, str] = {}
-            lists[key] = list(dict.fromkeys(_lines(sent, key, MAX_NAME, said)))
-            if said:
-                wrong[f"{field}.{key}"] = f"{who}의 {label}: {said[key]}"
-        kept.append({"nickname": nickname, **lists})
+        kept.append(values)
     return kept
+
+
+def _same_text(value: object) -> object:
+    """폼을 거치며 바뀌는 줄바꿈 꼴은 같은 값으로 본다."""
+    if isinstance(value, str):
+        return value.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if isinstance(value, list):
+        return [_same_text(item) for item in value]
+    return value
+
+
+def same_diner(held: Mapping[str, object], diner: Diner) -> bool:
+    """`diner` 를 저장하면 `held` 와 같아지는가."""
+    values, _ = _diner(diner)
+    return all(_same_text(held[key]) == _same_text(value) for key, value in values.items())
+
+
+def _read_position(diners: Sequence[Mapping[str, object]], read: Diner) -> int:
+    """읽은 그 사람이 지금도 그대로일 때의 차례. 고쳤거나 뺐으면 충돌이다."""
+    nickname = _same_text(read.nickname)
+    for index, held in enumerate(diners):
+        if _same_text(held["nickname"]) == nickname and same_diner(held, read):
+            return index
+    raise Wrong({"diner": "다른 사람이 먼저 고쳤습니다."}, conflict=True)
+
+
+def _changed_diners(
+    diners: list[dict[str, object]], change: DinerChange
+) -> list[dict[str, object]]:
+    """지금 목록에서 그 사람만 바꾼 목록."""
+    if isinstance(change, RemoveDiner):
+        index = _read_position(diners, change.read)
+        return diners[:index] + diners[index + 1 :]
+    values, wrong = _diner(change.diner)
+    if wrong:
+        raise Wrong(wrong)
+    if isinstance(change, AddDiner):
+        if change.again and any(held["nickname"] == change.again for held in diners):
+            raise Wrong({"diner": "다른 사람이 먼저 고쳤습니다."}, conflict=True)
+        index = len(diners)
+        if index >= MAX_ITEMS:
+            raise Wrong({"diners": f"사람은 {MAX_ITEMS}명까지입니다."})
+    else:
+        index = _read_position(diners, change.read)
+    others = diners[:index] + diners[index + 1 :]
+    if any(other["nickname"] == values["nickname"] for other in others):
+        raise Wrong({"nickname": "이미 있는 별명입니다."})
+    return [*diners[:index], values, *diners[index + 1 :]]
 
 
 def _ingredients(ingredients: Sequence[Ingredient], wrong: dict[str, str]) -> list[dict[str, str]]:
@@ -284,6 +365,11 @@ def _home_values(change: UpdateHome) -> Values:
     return values
 
 
+def _locked_home() -> HomeInfo:
+    """지금 집의 정보 행을 잠가 읽는다. 사람 목록은 이 최신 값에서 고친다."""
+    return HomeInfo.objects.select_for_update(of=("self",)).select_related("tenant").get()
+
+
 def apply(draft: Draft, change: RecordChange) -> None:
     match change:
         case AddCook():
@@ -303,9 +389,12 @@ def apply(draft: Draft, change: RecordChange) -> None:
         case RemoveRecipe():
             draft.delete(RECIPE, find_row(draft, RECIPE, Recipe, change.item_id, change.version))
         case UpdateHome():
-            info = HomeInfo.objects.select_related("tenant").get()
+            info = _locked_home()
             _same_version(draft, HOME, info, change.version)
             _save(draft, HOME, info, _home_values(change))
+        case AddDiner() | UpdateDiner() | RemoveDiner():
+            info = _locked_home()
+            _save(draft, HOME, info, {"diners": _changed_diners(info.diners, change)})
 
 
 # ── 줄의 모양 ────────────────────────────────────────────────────────────────

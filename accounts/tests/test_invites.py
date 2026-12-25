@@ -171,6 +171,15 @@ def test_a_link_lets_one_person_in_once() -> None:
 
 
 @pytest.mark.django_db
+def test_the_invite_says_what_is_shared() -> None:
+    _, token = _invite(_home())
+
+    page = _open(Client(), token)
+
+    assert "재고·장보기·레시피·기록과 못 먹는 것·싫어하는 것을 함께 보고 고칩니다." in page
+
+
+@pytest.mark.django_db
 def test_someone_in_another_home_is_told_so_and_stays_there() -> None:
     owner = _home()
     _, token = _invite(owner)
@@ -182,11 +191,28 @@ def test_someone_in_another_home_is_told_so_and_stays_there() -> None:
     pressed = client.post("/invite/accept/")
 
     assert "이미 다른 집에 들어가 있습니다." in page and "내 집으로" in page
+    # 이 사람은 지금 집의 집주인이다.
+    assert "지금 집을 지우면 들어올 수 있습니다. 집을 지우면 그 집의 자료가 사라집니다." in page
+    assert "나가면" not in page
     assert pressed.status_code == 409
     assert "이미 다른 집에 들어가 있습니다." in pressed.content.decode()
     assert _homes_of(other) == ["다른 집"]
     with at_home(owner) as principal:
         assert len(invites.pending(principal)) == 1
+
+
+@pytest.mark.django_db
+def test_family_of_another_home_is_told_to_leave_it_first() -> None:
+    _, token = _invite(_home())
+    _, theirs = _invite(_home("other", "다른 집"))
+    _, client = _person("kin")
+    _open(client, theirs)
+    _join(client)
+
+    page = _open(client, token)
+
+    assert "지금 집에서 나가면 들어올 수 있습니다." in page
+    assert "지우" not in page
 
 
 @pytest.mark.django_db

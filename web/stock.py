@@ -7,7 +7,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import groupby
 from typing import Any
 from uuid import uuid4
 
@@ -36,6 +35,8 @@ SHELVES = [
     (StockItem.Place.ROOM, "실온"),
     (StockItem.Place.UNSET, "보관할 곳 안 정함"),
 ]
+# 「먼저 먹을 것」에 드는 기한: 지났거나 오늘부터 이 날수 뒤까지.
+FIRST_DAYS = 7
 SOON = ["오늘까지", "내일까지", "2일 남음", "3일 남음"]
 AMOUNTS = [
     (Amount.COUNT, "개수"),
@@ -65,6 +66,10 @@ class Row:
     def anchor(self) -> str:
         return f"st-{self.item.pk}"
 
+    @property
+    def place(self) -> str:
+        return dict(SHELVES)[StockItem.Place(self.item.place)]
+
     @classmethod
     def of(cls, item: StockItem, today: date) -> Row:
         due, flag, tone = "", "", ""
@@ -79,24 +84,32 @@ class Row:
         return cls(item, due, flag, tone)
 
 
-def _shelves(rows: list[Row]) -> list[dict[str, Any]]:
-    order = [place for place, _ in SHELVES]
-    # 안정 정렬이라 장소 안의 차례(`list_stock`)는 그대로다.
-    by_place = sorted(rows, key=lambda row: order.index(StockItem.Place(row.item.place)))
-    titles = dict(SHELVES)
-    shelves = []
-    for place, group in groupby(by_place, key=lambda row: StockItem.Place(row.item.place)):
-        held = list(group)
-        shelves.append(
-            {
-                "place": place,
-                "title": titles[place],
-                "rows": held,
-                "past": sum(row.tone == "danger" for row in held),
-                "soon": sum(row.tone == "warning" for row in held),
-            }
-        )
-    return shelves
+def _eat_first(item: StockItem, today: date) -> bool:
+    if item.expires_on is None or item.amount == Amount.NONE:
+        return False
+    return (item.expires_on - today).days <= FIRST_DAYS
+
+
+def _shelf(title: str, rows: list[Row], *, show_place: bool = False) -> dict[str, Any]:
+    return {
+        "title": title,
+        "rows": rows,
+        "show_place": show_place,
+        "past": sum(row.tone == "danger" for row in rows),
+        "soon": sum(row.tone == "warning" for row in rows),
+    }
+
+
+def _shelves(rows: list[Row], today: date) -> list[dict[str, Any]]:
+    """위에서부터 「먼저 먹을 것」, 장소별. 한 줄은 한 구역에만, 빈 구역은 뺀다.
+
+    구역 안의 차례는 `list_stock` 그대로(기한 이른 순)다."""
+    first = [row for row in rows if _eat_first(row.item, today)]
+    rest = [row for row in rows if not _eat_first(row.item, today)]
+    shelves = [_shelf("먼저 먹을 것", first, show_place=True)]
+    for place, title in SHELVES:
+        shelves.append(_shelf(title, [row for row in rest if row.item.place == place]))
+    return [shelf for shelf in shelves if shelf["rows"]]
 
 
 def page(
@@ -108,14 +121,10 @@ def page(
 ) -> HttpResponse:
     today = localdate(now())
     rows = [Row.of(item, today) for item in services.list_stock(current_principal(request))]
-    shelves = _shelves(rows)
-    # 넓은 화면은 냉장이 한 칸, 나머지가 옆 칸.
-    fridge = [shelf for shelf in shelves if shelf["place"] == StockItem.Place.FRIDGE]
-    others = [shelf for shelf in shelves if shelf["place"] != StockItem.Place.FRIDGE]
     context = {
         "current": "stock",
         "home": home,
-        "columns": [column for column in (fridge, others) if column],
+        "shelves": _shelves(rows, today),
         "total": len(rows),
         "drawer": drawer,
     }

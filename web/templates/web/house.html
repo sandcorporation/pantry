@@ -5,7 +5,7 @@
 <header class="sc-page-head"><div><h1 class="sc-page-head-title">{{ home.name }}</h1></div></header>
 <div class="pt-halves">
   <section>
-    <div class="sc-section-head"><h2 class="pt-h2">집 정보</h2>{% if own %}<a class="sc-btn sc-btn--secondary sc-btn--sm" id="edit-home" href="{% url 'edit-home' %}"{% if notice.focus == 'edit-home' %} autofocus{% endif %}>고치기</a>{% endif %}</div>
+    <div class="sc-section-head"><h2 class="pt-h2">집 정보</h2><a class="sc-btn sc-btn--secondary sc-btn--sm" id="edit-home" href="{% url 'edit-home' %}"{% if notice.focus == 'edit-home' %} autofocus{% endif %}>고치기</a></div>
     <dl class="pt-dl">
       <div><dt>인원</dt><dd>{{ info.people }}명</dd></div>
       <div><dt>조리 도구</dt><dd>{% if info.tools %}{{ info.tools|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd></div>
@@ -15,17 +15,23 @@
       <div><dt>못 먹는 것</dt><dd>{% if info.cannot_eat %}{{ info.cannot_eat|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd></div>
       <div><dt>싫어하는 것</dt><dd>{% if info.dislikes %}{{ info.dislikes|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd></div>
     </dl>
+    <div class="sc-section-head pt-group-title"><h3 class="pt-h2">사람별</h3><a class="sc-btn sc-btn--secondary sc-btn--sm" id="add-diner" href="{% url 'add-diner' %}"{% if notice.focus == 'add-diner' %} autofocus{% endif %}>사람 더하기</a></div>
     {% if info.diners %}
-      <h3 class="pt-h2 pt-group-title">사람별</h3>
-      <dl class="pt-dl pt-diners">
+      <ul class="sc-list">
         {% for diner in info.diners %}
-          <div>
-            <dt>{{ diner.nickname }}</dt>
-            <dd><span class="pt-muted">못 먹는 것</span> {% if diner.cannot_eat %}{{ diner.cannot_eat|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd>
-            <dd><span class="pt-muted">싫어하는 것</span> {% if diner.dislikes %}{{ diner.dislikes|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd>
-          </div>
+          {% with number=forloop.counter|stringformat:"d" %}{% with button="diner-"|add:number %}
+          <li class="pt-member">
+            <div><b class="sc-list-title">{{ diner.nickname }}</b>
+              <div><span class="pt-muted">못 먹는 것</span> {% if diner.cannot_eat %}{{ diner.cannot_eat|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</div>
+              <div><span class="pt-muted">싫어하는 것</span> {% if diner.dislikes %}{{ diner.dislikes|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</div>
+            </div>
+            <a class="sc-btn sc-btn--secondary sc-btn--sm" id="{{ button }}" href="{% url 'edit-diner' forloop.counter %}" aria-label="{{ diner.nickname }} 고치기"{% if notice.focus == button %} autofocus{% endif %}>고치기</a>
+          </li>
+          {% endwith %}{% endwith %}
         {% endfor %}
-      </dl>
+      </ul>
+    {% else %}
+      <p class="pt-muted pt-house-empty">적은 사람이 없습니다</p>
     {% endif %}
   </section>
   <div class="pt-stack">
@@ -71,7 +77,7 @@
       <div class="sc-section-head"><h2 class="pt-h2">내 AI 연결</h2></div>
       <p class="pt-house-text">AI 앱의 커넥터 설정에 이 주소를 붙여 넣으세요.</p>
       <div class="pt-copy"><label class="sc-visually-hidden" for="mcp">AI 연결 주소</label><input class="sc-input" id="mcp" readonly value="{{ mcp_url }}"><button type="button" class="sc-btn" data-copy="mcp" hidden>복사</button></div>
-      <p class="pt-muted pt-house-text">연결한 AI는 재고·장보기·레시피를 읽고 고칩니다. 바뀐 것은 기록에서 되돌릴 수 있습니다.</p>
+      <p class="pt-muted pt-house-text">연결한 AI는 재고·장보기·레시피와 못 먹는 것·싫어하는 것을 읽고 고칩니다. 바뀐 것은 기록에서 되돌릴 수 있습니다.</p>
     </section>
     <section>
       <div class="sc-section-head"><h2 class="pt-h2">내 계정</h2></div>

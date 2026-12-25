@@ -384,7 +384,9 @@ class UndoChangeArgs(ToolArgs):
 class DinerInput(Strict):
     """목록 두 칸을 꼭 받는다 — 빠뜨린 칸이 못 먹는 것을 지우지 않게."""
 
-    nickname: str = Field(description="별명(실명 대신). 한 집에서 겹치지 않는다")
+    nickname: str = Field(
+        description="별명. 실명 말고, 누가 말해도 같은 사람을 가리키는 말. 한 집에서 겹치지 않는다"
+    )
     cannot_eat: list[str] = Field(description="이 사람이 못 먹는 것. 식재료 이름만. 없으면 []")
     dislikes: list[str] = Field(description="이 사람이 싫어하는 것. 없으면 []")
 

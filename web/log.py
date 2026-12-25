@@ -138,6 +138,13 @@ def _diner_lines(before: list[Row], after: list[Row]) -> list[Line]:
     old = {diner["nickname"]: diner for diner in before}
     new = {diner["nickname"]: diner for diner in after}
     lines: list[Line] = []
+    # 같은 자리에서 별명만 바뀐 사람.
+    for left, right in zip(before, after, strict=False):
+        first, then = left["nickname"], right["nickname"]
+        same = all(left[key] == right[key] for key, _ in DINER_LABELS)
+        if same and first != then and first not in new and then not in old:
+            lines.append(Line("사람 · 별명", "", ((first, then),)))
+            del old[first], new[then]
     for name in {**new, **old}:
         was, is_ = old.get(name), new.get(name)
         if was is not None and is_ is not None:

@@ -293,7 +293,7 @@ def test_a_refusal_without_a_first_batch_is_said_as_it_is() -> None:
     assert page(after).count(reason) == 2  # 알림과 그 묶음
 
 
-def test_family_cannot_undo_the_home_batch(idp: Idp) -> None:
+def test_family_undoes_the_home_batch(idp: Idp) -> None:
     _, owner = signed_in()
     saved = save(owner, records.UpdateHome(1, people=3, cannot_eat=["땅콩"]))
     family_web, family = signed_in("sub-2", home=None)
@@ -303,9 +303,11 @@ def test_family_cannot_undo_the_home_batch(idp: Idp) -> None:
     row = batch_html(page(family_web.get(LOG)), saved.batch)
 
     assert "<h3>집 정보 고침</h3>" in row
-    assert "집주인만 되돌릴 수 있습니다." in row and "/undo/" not in row
+    assert f'action="/undo/{saved.batch}/"' in row
     after = family_web.post(f"/undo/{saved.batch}/", {"next": LOG}, follow=True)
-    assert "집 정보가 든 묶음은 집주인만 되돌립니다." in page(after)
+    assert "되돌렸습니다." in page(after)
+    with at_home(owner) as principal:
+        assert records.home_info(principal).cannot_eat == []
 
 
 def test_long_batches_fold_and_old_ones_wait_behind_more() -> None:
