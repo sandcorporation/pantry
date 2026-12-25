@@ -78,8 +78,7 @@ def receive(body: bytes, signature: str) -> None:
                 withdrawal.withdraw(settings.OIDC_ISSUER, _field(event, "sub"))
             elif kind == "user.merged":
                 from_sub, to_sub = _field(event, "from_sub"), _field(event, "to_sub")
-                if from_sub != to_sub:
-                    merge.merge(settings.OIDC_ISSUER, from_sub, to_sub)
+                merge.merge(settings.OIDC_ISSUER, from_sub, to_sub)
 
 
 def purge() -> int:
