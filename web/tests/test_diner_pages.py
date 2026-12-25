@@ -140,11 +140,11 @@ def test_changed_first_shows_each_diner_and_keeps_mine() -> None:
     assert refused.status_code == 409
     assert (
         "<dt>사람 · 손님</dt><dd>지금: 못 먹는 것 없음 · 싫어하는 것 없음</dd>"
-        "<dd>나: 이 사람 없음</dd>" in asked
+        "<dd>내 값: 이 사람 없음</dd>" in asked
     )
     assert (
         "<dt>사람 · 짝</dt><dd>지금: 이 사람 없음</dd>"
-        "<dd>나: 못 먹는 것 새우 · 싫어하는 것 가지</dd>" in asked
+        "<dd>내 값: 못 먹는 것 새우 · 싫어하는 것 가지</dd>" in asked
     )
     assert "<dt>사람 · 나</dt>" not in asked
     assert 'name="diners" value="1"' in asked and 'name="diner_nickname" value="짝"' in asked

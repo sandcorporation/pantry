@@ -222,7 +222,7 @@ def test_an_edit_over_someone_elses_change_asks_which_to_keep() -> None:
     clash = web.post(f"/shopping/{item}/", fields())
     assert clash.status_code == 409
     assert "다른 사람이 먼저 고쳤습니다" in page(clash)
-    assert "가족: 조금" in page(clash) and "나: 3모" in page(clash)
+    assert "가족: 조금" in page(clash) and "내 값: 3모" in page(clash)
 
     web.post(f"/shopping/{item}/", fields(version="2", keep="theirs"))
     assert line(user, "두부").amount == "little"

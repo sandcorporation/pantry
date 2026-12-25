@@ -137,7 +137,7 @@ def test_a_clashing_recipe_edit_shows_both_and_keeps_either() -> None:
     assert clash.status_code == 409
     html = page(clash)
     assert "다른 사람이 먼저 고쳤습니다" in html
-    assert "가족: 4인분" in html and "나: 3인분" in html
+    assert "가족: 4인분" in html and "내 값: 3인분" in html
     assert 'name="version" value="2"' in html
     assert html.count('name="ingredient_name"') == 3
 
