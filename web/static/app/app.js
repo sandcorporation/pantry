@@ -14,6 +14,14 @@
     say(node.dataset.say || "live", node.textContent.trim());
   });
 
+  // 한 일의 결과가 있는 화면인데 초점 받을 것이 없으면 화면 제목에 둔다. 주소가 가리킨 것은 그대로.
+  function focusTitle() {
+    var title = $("h1");
+    if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+  }
+  var pointed = location.hash && document.getElementById(location.hash.slice(1));
+  if ($("#notice") && !$("[autofocus]") && !pointed) focusTitle();
+
   // 서랍: 모달로 띄우고, 닫으면 그 주소로 간다.
   var drawer = $("#drawer");
   if (drawer) {
@@ -29,8 +37,7 @@
     button.hidden = false;
     button.addEventListener("click", function () {
       $("#notice").remove();
-      var title = $("h1");
-      if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+      focusTitle();
     });
   });
 

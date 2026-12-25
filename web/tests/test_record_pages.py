@@ -229,8 +229,28 @@ def test_changes_show_time_person_way_rows_and_undo(idp: Idp) -> None:
 
     after = web.post(f"/undo/{tofu.batch}/", {"next": LOG}, follow=True)
     assert "되돌렸습니다." in page(after)
+    # 누른 묶음으로 돌아간다.
+    assert after.redirect_chain == [(f"{LOG}#batch-{tofu.batch}", 302)]
     assert "되돌림</span>" in batch_html(page(after), tofu.batch)
     assert "<h3>되돌림: 두부 더함</h3>" in page(after)
+
+
+def test_a_batch_of_several_rows_says_added_or_removed_only_when_all_were() -> None:
+    web, user = signed_in()
+    added = save(user, services.AddShopping("두부"), services.AddShopping("우유"))
+    first, second = (row.id for row in added.changes)
+    mixed = save(user, services.AddShopping("계란"), services.RemoveShopping(first, 1))
+    removed = save(
+        user,
+        services.RemoveShopping(second, 1),
+        services.RemoveShopping(mixed.changes[0].id, 1),
+    )
+
+    html = page(web.get(LOG))
+
+    assert "<h3>두부 외 1개 더함</h3>" in batch_html(html, added.batch)
+    assert "<h3>계란 외 1개 고침</h3>" in batch_html(html, mixed.batch)
+    assert "<h3>우유 외 1개 뺌</h3>" in batch_html(html, removed.batch)
 
 
 def test_edits_show_before_and_after() -> None:

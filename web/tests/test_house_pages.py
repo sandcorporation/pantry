@@ -298,16 +298,67 @@ def test_a_form_error_keeps_the_input() -> None:
     assert info(owner).version == 1
 
 
-def test_home_info_changed_first_shows_the_current_values() -> None:
+def changed_first() -> tuple[Client, User, Any]:
+    """집주인이 서랍을 연 뒤 같은 집주인의 다른 길에서 인원이 바뀌었다."""
+    boss, owner, _, _, _ = household()
+    with at_home(owner) as principal:
+        services.apply_changes(principal, [services.UpdateHome(version=1, people=4)])
+    refused = boss.post("/house/edit/", edit_fields(people="5", cannot_eat="새우, 새우"))
+    return boss, owner, refused
+
+
+def test_home_info_changed_first_shows_both_values_and_keeps_mine() -> None:
+    boss, owner, refused = changed_first()
+
+    asked = page(refused)
+
+    assert refused.status_code == 409
+    assert "다른 사람이 먼저 고쳤습니다" in asked
+    assert "<dt>인원</dt><dd>가족: 4명</dd><dd>나: 5명</dd>" in asked
+    assert "<dt>못 먹는 것</dt><dd>가족: 없음</dd><dd>나: 새우</dd>" in asked
+    assert "<dt>집 이름</dt>" not in asked
+    assert info(owner).people == 4
+
+    saved = page(
+        boss.post(
+            "/house/edit/",
+            edit_fields(people="5", cannot_eat="새우, 새우", version="2", keep="mine"),
+            follow=True,
+        )
+    )
+
+    assert "집 정보를 고쳤습니다." in saved and 'action="/undo/' in saved
+    assert 'name="version" value="2"' in asked and 'name="cannot_eat" value="새우, 새우"' in asked
+    assert (info(owner).people, info(owner).cannot_eat) == (5, ["새우"])
+
+
+def test_home_info_changed_first_may_be_left_as_it_is() -> None:
+    boss, owner, _ = changed_first()
+
+    left = page(boss.post("/house/edit/", edit_fields(people="5", keep="theirs"), follow=True))
+
+    assert "가족이 고친 값을 그대로 뒀습니다." in left
+    assert (info(owner).people, info(owner).cannot_eat) == (4, [])
+
+
+def test_home_info_changed_to_the_same_values_asks_nothing() -> None:
     boss, owner, _, _, _ = household()
     with at_home(owner) as principal:
         services.apply_changes(principal, [services.UpdateHome(version=1, people=4)])
 
-    refused = boss.post("/house/edit/", edit_fields(people="5"))
+    same = page(boss.post("/house/edit/", edit_fields(people="4"), follow=True))
 
-    assert refused.status_code == 409
-    assert "먼저 바뀐 내용이 있어" in page(refused) and 'value="4"' in page(refused)
-    assert info(owner).people == 4
+    assert "바뀐 것이 없습니다." in same
+
+
+def test_an_undo_offered_on_a_post_only_address_does_not_go_back_there() -> None:
+    boss, _, _, _, _ = household()
+    boss.post("/house/edit/", edit_fields(people="3"))
+
+    # 알림이 아직 안 보인 채로 POST 만 받는 주소의 화면이 그려진다.
+    made = page(boss.post("/house/invites/"))
+
+    assert '<input type="hidden" name="next" value="">' in made
 
 
 @pytest.mark.parametrize(

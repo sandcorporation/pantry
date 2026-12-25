@@ -93,8 +93,6 @@ def undo(request: HttpRequest, batch_id: int) -> HttpResponse:
         # 먼저 되돌릴 묶음이 있으면 번호 대신 기록 화면이 보여 준다. 그 밖의 까닭은 그대로.
         text = "뒤에 같은 항목이 바뀌어 되돌리지 못했습니다." if error.batches else str(error)
         tell(request, text, error=True)
-        if target == reverse("log-changes"):
-            target += f"#batch-{batch_id}"
     except NotPermitted as error:
         tell(request, str(error), error=True)
     except NotFound:
@@ -112,6 +110,9 @@ def undo(request: HttpRequest, batch_id: int) -> HttpResponse:
             names = with_eun(", ".join(saved.kept))
             text += f" {names} 장보기에 이미 있어 그대로 뒀습니다."
         tell(request, text)
+    # 기록에서 눌렀으면 그 묶음으로 돌아간다 — 초점도 거기에 간다.
+    if target == reverse("log-changes"):
+        target += f"#batch-{batch_id}"
     return redirect(target)
 
 

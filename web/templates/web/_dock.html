@@ -5,7 +5,8 @@
       <span class="sc-savebar-actions">
         {% if notice.undo %}
           <form method="post" action="{% url 'undo' notice.undo %}">
-            {% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+            {# POST 만 받는 주소에서 그린 화면이면 비운다 — 되돌린 뒤 `/` 로 간다. #}
+            {% csrf_token %}<input type="hidden" name="next" value="{% if request.method == 'GET' %}{{ request.path }}{% endif %}">
             <button class="sc-btn sc-btn--secondary sc-btn--sm">되돌리기</button>
           </form>
         {% endif %}

@@ -2,7 +2,7 @@
 
 권한과 집 경계는 부르는 서비스 함수가 지킨다. 화면은 못 하는 것을 보이지 않게만 한다."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from functools import wraps
@@ -31,8 +31,8 @@ from web.words import with_eul
 
 MAKE_BUTTON = "make-invite"
 EDIT_BUTTON = "edit-home"
-CHANGED_FIRST = "먼저 바뀐 내용이 있어 지금 값을 불러왔습니다. 다시 고쳐 주세요."
 LISTS = ("cannot_eat", "dislikes", "tools")
+LIST_LABELS = ("못 먹는 것", "싫어하는 것", "조리 도구")
 
 
 def _in_home[**P](
@@ -101,9 +101,8 @@ def _page(
         "home": current_tenant(),
         "info": info,
         "lists": [
-            ("못 먹는 것", ", ".join(info.cannot_eat)),
-            ("싫어하는 것", ", ".join(info.dislikes)),
-            ("조리 도구", ", ".join(info.tools)),
+            (label, ", ".join(getattr(info, name)))
+            for name, label in zip(LISTS, LIST_LABELS, strict=True)
         ],
         "own": own,
         "members": _members(request),
@@ -144,6 +143,37 @@ def _info_drawer(
     return _page(request, {"drawer": drawer}, status=status)
 
 
+def _clash(request: HttpRequest, form: HomeInfoForm) -> HttpResponse:
+    """먼저 바뀐 지금 값과 내 값을 나란히 보이고 고르게 한다."""
+    info = records.home_info(current_principal(request))
+    mine: Mapping[str, list[str]] = {name: list(dict.fromkeys(form.items(name))) for name in LISTS}
+    pairs = [
+        ("집 이름", info.name, form.cleaned_data["name"]),
+        ("인원", f"{info.people}명", f"{form.cleaned_data['people']}명"),
+    ]
+    pairs += [
+        (label, ", ".join(getattr(info, name)) or "없음", ", ".join(mine[name]) or "없음")
+        for name, label in zip(LISTS, LIST_LABELS, strict=True)
+    ]
+    differences = [pair for pair in pairs if pair[1] != pair[2]]
+    if not differences:
+        tell(request, "바뀐 것이 없습니다.", focus=EDIT_BUTTON)
+        return redirect("house")
+    # 내가 보낸 값은 그대로 다시 싣고, 읽은 판만 지금 것으로 바꾼다.
+    carried = [(name, request.POST.get(name, "")) for name in ("name", "people", *LISTS)]
+    carried.append(("version", str(info.version)))
+    drawer = {
+        "title": "다른 사람이 먼저 고쳤습니다",
+        "body": "web/_stock_clash.html",
+        "close": f"/house/#{EDIT_BUTTON}",
+        "focus_title": True,
+        "item_name": info.name,
+        "differences": differences,
+        "carried": carried,
+    }
+    return _page(request, {"drawer": drawer}, status=409)
+
+
 @require_http_methods(["GET", "POST"])
 @_in_home
 def edit(request: HttpRequest) -> HttpResponse:
@@ -151,6 +181,9 @@ def edit(request: HttpRequest) -> HttpResponse:
     if request.method == "GET":
         require(principal, "pantry.manage")
         return _info_drawer(request, _info_form(request))
+    if request.POST.get("keep") == "theirs":
+        tell(request, "가족이 고친 값을 그대로 뒀습니다.", focus=EDIT_BUTTON)
+        return redirect("house")
     form = HomeInfoForm(request.POST)
     if not form.is_valid():
         require(principal, "pantry.manage")
@@ -166,7 +199,7 @@ def edit(request: HttpRequest) -> HttpResponse:
     try:
         saved = services.apply_changes(principal, [change])
     except services.ChangesConflict:
-        return _info_drawer(request, _info_form(request), failure=CHANGED_FIRST, status=409)
+        return _clash(request, form)
     except InvalidArgs as error:
         for field, reasons in error.fields.items():
             name = field.rsplit(".", 1)[-1]

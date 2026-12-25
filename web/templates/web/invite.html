@@ -1,4 +1,5 @@
 {% extends "web/base.html" %}
+{% load assets %}
 {% block title %}초대 · Pantry{% endblock %}
 {% block mast %}{% include "web/_brand.html" %}{% endblock %}
 {% block main %}
@@ -32,5 +33,5 @@
     {% csrf_token %}<input type="hidden" name="token">
   </form>
 </div>
-<script src="/assets/app/invite.js"></script>
+<script src="{% asset 'app/invite.js' %}"></script>
 {% endblock %}

@@ -193,7 +193,9 @@ def _title(changes: Sequence[RowChange]) -> str:
     main = stocked or list(changes)
     first = main[0]
     if len(main) > 1:
-        return f"{named(first)} 외 {len(main) - 1}개 고침"
+        # 모두 더했거나 모두 뺐을 때만 그렇게 부른다.
+        verbs = {verb(change, "더함", "고침", "뺌") for change in main}
+        return f"{named(first)} 외 {len(main) - 1}개 {verbs.pop() if len(verbs) == 1 else '고침'}"
     if first.target == RECIPE.key:
         return f"{named(first)} 레시피 {verb(first, '저장', '고침', '지움')}"
     prefix = "장보기 " if first.target == SHOPPING.key else ""

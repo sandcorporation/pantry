@@ -372,13 +372,6 @@ def undone_by(batch: Batch) -> Batch | None:
     return None if number is None else Batch.objects.get(pk=number)
 
 
-def blockers(batch: Batch) -> list[Batch]:
-    """되돌릴 수 있으면 빈 목록. 아니면 그 줄을 뒤에 고친 묶음(최근 것부터).
-
-    되돌리기가 아닌 묶음이 있으면 그것만 준다."""
-    return list(Batch.objects.filter(pk__in=_standing(batch).first).order_by("-pk"))
-
-
 CHANGED = "지금 값이 달라 되돌릴 수 없습니다."
 
 

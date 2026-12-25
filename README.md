@@ -14,6 +14,19 @@ make run                  # http://127.0.0.1:8000
 
 로컬에서는 `DJANGO_DEBUG=1`, `DJANGO_SECRET_KEY`, `OIDC_*`, `MCP_RESOURCE`, `PRIVACY_*`, `TERMS_*` 를 채우고 DB 키는 비워 둔다.
 
+## AI 연결
+
+1. AI 앱의 커넥터(원격 MCP) 설정에 `MCP_RESOURCE` 주소(`https://pantry.example.com/mcp`)를 더한다. 집 화면의 「내 AI 연결」에서 복사한다.
+2. 웹과 같은 계정으로 로그인한다. 집이 없으면 도구가 하나도 보이지 않는다.
+
+AI 앱은 인증 서버(`OIDC_ISSUER`)의 OAuth 클라이언트로 등록돼 있어야 하고, 액세스 토큰의 `aud` 는 `MCP_RESOURCE` 다.
+
+| 스코프 | 도구 |
+| --- | --- |
+| `pantry.read` | `get_pantry`, `get_recipe`, `list_changes` |
+| `pantry.write` | `apply_changes`, `finish_shopping`, `undo_change` |
+| `pantry.manage` | `update_home`(집주인만) |
+
 ## 날마다 도는 일
 
 | 작업 | 시각(한국) | 일 |
@@ -31,6 +44,8 @@ make run                  # http://127.0.0.1:8000
 | `/` | 로그인·집 만들기·재고 |
 | `/add/`, `/stock/<번호>/` | 재고 더하기·고치기 |
 | `/shopping/`, `/shopping/<번호>/` | 장보기 목록·더하기·고치기 |
+| `/recipes/`, `/recipes/<번호>/` | 레시피 목록·읽기, 아래 주소에서 고치기·지우기 |
+| `/log/`, `/log/changes/` | 해 먹은 것·바뀐 것 |
 | `/house/` | 집 정보·구성원·초대 링크·AI 연결·로그아웃, 아래 주소에서 고치기·내보내기·나가기·집 지우기 |
 | `/undo/<묶음>/` | 되돌리기(POST) |
 | `/invite/` | 초대 받기. 링크는 `/invite/#<토큰>` |

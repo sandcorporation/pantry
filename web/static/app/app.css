@@ -31,7 +31,6 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 
 .pt-solo { width: 100%; max-width: 26rem; margin: 0 auto; padding: var(--space-7) 0; display: grid; gap: var(--space-5); }
 .pt-solo--foot { padding: 0; }
-.pt-form { padding-block: var(--space-3); gap: var(--space-4); }
 .pt-login { padding-top: clamp(4rem, 22vh, 12rem); }
 .pt-solo h1 { font-size: var(--text-xl); line-height: 1.35; }
 .pt-login h1 + p { margin-top: var(--space-3); font-size: var(--text-base); }
@@ -59,9 +58,6 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 /* 고른 것에 맞는 칸만 보인다 — 스크립트 없이도. */
 .sc-drawer form:not(:has(input[name="amt"][value="count"]:checked)) .pt-when-count,
 .sc-drawer form:has(input[name="due"][value=""]:checked) .pt-when-due { display: none; }
-/* 고른 것에 따라 칸을 연다 (스크립트 없음) */
-.pt-form:not(:has([name="amt"][value="count"]:checked)) .pt-when-count { display: none; }
-.pt-form:has([name="due"][value=""]:checked) .pt-when-due { display: none; }
 
 /* 아래쪽에 붙는 묶음: 결과 알림 + 이동 단추 */
 .pt-dock { position: sticky; bottom: 0; z-index: 6; background: var(--color-canvas); }

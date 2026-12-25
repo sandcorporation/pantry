@@ -1,4 +1,5 @@
 {% extends "web/base.html" %}
+{% load assets %}
 {% block title %}집 · Pantry{% endblock %}
 {% block main %}
 <header class="sc-page-head"><div><h1 class="sc-page-head-title">{{ home.name }}</h1></div></header>
@@ -65,5 +66,5 @@
   </div>
 </div>
 {% if confirm %}{% include "web/_confirm.html" %}{% endif %}
-<script src="/assets/app/house.js" defer></script>
+<script src="{% asset 'app/house.js' %}" defer></script>
 {% endblock %}

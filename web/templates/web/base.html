@@ -1,4 +1,4 @@
-<!doctype html>
+{% load assets %}<!doctype html>
 <html lang="ko">
 <head>
   <meta charset="utf-8">
@@ -6,8 +6,8 @@
   <title>{% block title %}Pantry{% endblock %}</title>
   <link rel="stylesheet" href="/assets/design/v0.8.0/fonts.css">
   <link rel="stylesheet" href="/assets/design/v0.8.0/sandcorp.css">
-  <link rel="stylesheet" href="/assets/app/app.css">
-  <script src="/assets/app/app.js" defer></script>
+  <link rel="stylesheet" href="{% asset 'app/app.css' %}">
+  <script src="{% asset 'app/app.js' %}" defer></script>
 </head>
 <body>
 <div class="sc-app">
