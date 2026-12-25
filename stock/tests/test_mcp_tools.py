@@ -134,6 +134,28 @@ def test_each_token_sees_and_calls_the_tools_of_its_scopes(
         assert call(token, name, arguments).status_code == (200 if name in shown else 403), name
 
 
+def test_the_tool_list_says_how_to_write_units_names_and_weights(token: str) -> None:
+    listed = rpc("tools/list", token=token).json()["result"]["tools"]
+    (schema,) = [t["inputSchema"] for t in listed if t["name"] == "apply_changes"]
+    told = {
+        ("Amount", "unit"): ("g·kg·ml·L", "환산하지 않", "같은 단위", "arrived 에서는"),
+        ("Amount", "count"): ("9999",),
+        ("StockAdd", None): ("합치지 않", "최근 3일", "거절", "새 줄", "「없음」"),
+        ("StockAdd", "name"): ("규격", "「두부」", "300 g", "1 모"),
+        ("StockAdd", "amount"): ("낱개 수를 알면",),
+        ("StockUse", "count"): ("양파", "use 하지 말고", "update 의 amount", "어림했다고"),
+        ("StockUse", "unit"): ("환산", "비우면 그 줄의 단위"),
+        ("StockUpdate", "amount"): ("unit 도 함께", "「개」"),
+        ("ShoppingAdd", None): ("새 값", "더하지 않는다"),
+        ("ShoppingAdd", "name"): ("규격",),
+    }
+
+    for (model, field), words in told.items():
+        found = schema["$defs"][model]
+        said = (found if field is None else found["properties"][field])["description"]
+        assert all(word in said for word in words), (model, field, said)
+
+
 def test_the_server_tells_the_five_rules(token: str) -> None:
     said = rpc("initialize", token=token).json()["result"]["instructions"]
 

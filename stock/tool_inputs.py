@@ -114,8 +114,14 @@ class Amount(Strict):
     kind: Literal["count", "plenty", "little", "none", "unknown"] = Field(
         description="count=개수로 셈, plenty=넉넉함, little=조금, none=없음, unknown=양 안 적음"
     )
-    count: Decimal | None = Field(default=None, description="kind 가 count 일 때의 개수")
-    unit: str = Field(default="", description="개수의 단위(개·모·봉 …). 비면 「개」")
+    count: Decimal | None = Field(default=None, description="kind 가 count 일 때의 수(9999까지)")
+    unit: str = Field(
+        default="",
+        description=(
+            "개·모·봉·g·kg·ml·L 처럼 적는다. 환산하지 않고 글 그대로 견주므로 같은 품목은 "
+            "같은 단위로. 비면 「개」(arrived 에서는 그 줄의 단위)"
+        ),
+    )
 
 
 class Expires(Strict):
@@ -129,13 +135,23 @@ class Ingredient(Strict):
 
 
 class StockAdd(Strict):
-    """산 것. 최근에 들어온 같은 이름이 있으면 거절하고, 장보기의 같은 이름 줄은 함께 뺀다."""
+    """산 것. 같은 이름끼리 합치지 않는다. 최근 3일에 들어온 같은 이름이 있으면(다 쓴 줄·「없음」
+    줄도) 거절하고 그 줄을 알려 준다. 더 오래된 줄은 두고 새 줄을 만든다(「없음」 줄만 새 줄이
+    대신한다). 장보기의 같은 이름 줄은 함께 뺀다."""
 
     op: Literal["add"]
     target: Literal["stock"]
-    name: str
+    name: str = Field(
+        description=(
+            "품목만(「두부」). 규격(300g)은 붙이지 않는다 — 이름이 다르면 같은 품목으로 찾지 "
+            "못한다. 무게로 쓸 것이면 amount 를 300 g, 낱개로 쓸 것이면 1 모"
+        )
+    )
     place: Place = "안 정함"
-    amount: Amount = Amount(kind="unknown")
+    amount: Amount = Field(
+        default=Amount(kind="unknown"),
+        description="낱개로 쓰는 것은 살 때 낱개 수를 알면 낱개로 적는다",
+    )
     expires: Expires | None = None
     bought_on: date | None = Field(default=None, description="산 날. 비면 오늘")
     separate: bool = Field(
@@ -151,8 +167,20 @@ class StockUse(Strict):
     name: str = Field(default="", description="id 를 비우면 이 이름의 줄을 기한 이른 것부터 쓴다")
     id: str | None = Field(default=None, description=ID)
     version: int | None = Field(default=None, description=VERSION)
-    count: Decimal | None = Field(default=None, description="쓴 개수")
-    unit: str = Field(default="", description="쓴 개수의 단위")
+    count: Decimal | None = Field(
+        default=None,
+        description=(
+            "쓴 수(줄의 단위로). 무게로 산 것을 낱개로 썼으면(1kg 양파에서 하나) use 하지 말고, "
+            "남은 양을 어림해 update 의 amount 로 고치고 어림했다고 사람에게 말한다"
+        ),
+    )
+    unit: str = Field(
+        default="",
+        description=(
+            "줄의 단위와 글이 같아야 한다(g·kg 환산 없음). 비우면 그 줄의 단위로 센다"
+            "(1kg 줄에서 1 은 1kg)"
+        ),
+    )
     left: Literal["plenty", "little", "none"] | None = Field(
         default=None, description="쓰고 난 상태: plenty=넉넉함, little=조금, none=없음"
     )
@@ -167,7 +195,9 @@ class StockUpdate(Strict):
     version: int = Field(description=VERSION)
     name: str | None = None
     place: Place | None = None
-    amount: Amount | None = Field(default=None, description="남은 양")
+    amount: Amount | None = Field(
+        default=None, description="남은 양. unit 도 함께 보낸다 — 비면 「개」가 된다"
+    )
     arrived: Amount | None = Field(
         default=None,
         description=(
@@ -193,7 +223,7 @@ class ShoppingAdd(Strict):
 
     op: Literal["add"]
     target: Literal["shopping"]
-    name: str
+    name: str = Field(description="품목만(「두부」). 규격은 붙이지 않는다")
     food: bool | None = Field(default=None, description="식재료가 아니면 false")
     amount: Amount | None = Field(default=None, description="살 양")
     place: Place | None = Field(default=None, description="사서 넣을 곳")
