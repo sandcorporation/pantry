@@ -24,9 +24,10 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .pt-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .pt-push { margin-right: auto; }
 
-/* 재고: 냉장이 한 칸, 나머지가 옆 칸 */
-.pt-shelves { display: grid; gap: var(--space-5); }
-.pt-shelves > div { display: grid; gap: var(--space-5); align-content: start; min-width: 0; }
+/* 재고: 구역은 위에서 아래로, 구역 안은 가로부터 여러 줄 */
+.pt-shelves { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-7); }
+.pt-shelves .sc-list { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: var(--space-6); }
+.pt-row-name .pt-row-place { display: block; color: var(--color-muted); }
 .pt-shelf .sc-section-head { position: sticky; top: 0; z-index: 2; background: var(--color-canvas); padding-top: var(--space-2); }
 
 .pt-solo { width: 100%; max-width: 26rem; margin: 0 auto; padding: var(--space-7) 0; display: grid; gap: var(--space-5); }
@@ -146,17 +147,16 @@ textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
   .sc-drawer { border-left: 0; }
 }
 @media (min-width: 721px) {
-  .pt-shelves { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; }
-  .pt-shelves > div:first-child { padding-right: var(--space-6); }
-  .pt-shelves > div + div { padding-left: var(--space-6); border-left: 1px solid var(--color-line); }
-  .pt-shelves--one { grid-template-columns: minmax(0, 1fr); }
-  .pt-shelves--one > div:first-child { padding-right: 0; }
+  .pt-shelves .sc-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pt-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: var(--space-7); }
   .pt-dock .sc-savebar { padding-inline: max(var(--gutter), calc((100% - 72rem) / 2 + var(--gutter))); }
   #finish .sc-savebar { justify-content: flex-start; gap: var(--space-5); }
   .pt-read { max-width: 48rem; }
 }
-.pt-shelves > div[hidden], .sc-toolbar-search[hidden], .pt-li[hidden], .pt-shelf[hidden], .pt-step .sc-btn[hidden], .pt-touch[hidden] { display: none; }
+@media (min-width: 1181px) {
+  .pt-shelves .sc-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.sc-toolbar-search[hidden], .pt-li[hidden], .pt-shelf[hidden], .pt-step .sc-btn[hidden], .pt-touch[hidden] { display: none; }
 
 /* 집과 초대 */
 .pt-solo h1 + p { margin-top: var(--space-3); }
