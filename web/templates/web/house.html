@@ -2,7 +2,7 @@
 {% block title %}집 · Pantry{% endblock %}
 {% block main %}
 <header class="sc-page-head"><div><h1 class="sc-page-head-title">{{ home.name }}</h1></div></header>
-<div class="pt-pair">
+<div class="pt-halves">
   <section>
     <div class="sc-section-head"><h2 class="pt-h2">집 정보</h2>{% if own %}<a class="sc-btn sc-btn--secondary sc-btn--sm" id="edit-home" href="{% url 'edit-home' %}"{% if notice.focus == 'edit-home' %} autofocus{% endif %}>고치기</a>{% endif %}</div>
     <dl class="pt-dl">

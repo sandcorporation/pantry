@@ -162,8 +162,8 @@ textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
 
 /* 집과 초대 */
 .pt-solo h1 + p { margin-top: var(--space-3); }
-.pt-pair { display: grid; gap: var(--space-6); }
-.pt-pair > * { min-width: 0; align-content: start; }
+.pt-halves { display: grid; gap: var(--space-6); }
+.pt-halves > * { min-width: 0; align-content: start; }
 .pt-stack { display: grid; gap: var(--space-6); }
 .pt-house-empty { padding-top: var(--space-3); }
 .pt-house-text { padding: var(--space-3) 0; }
@@ -181,5 +181,5 @@ textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
   .pt-copy .sc-input { font-size: 0.8125rem; }
 }
 @media (min-width: 721px) {
-  .pt-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); }
+  .pt-halves { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); }
 }
