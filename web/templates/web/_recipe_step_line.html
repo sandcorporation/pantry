@@ -1,0 +1,5 @@
+<div class="pt-ingr" data-in-row>
+  <input class="sc-input" name="s-{{ key }}-in_name" value="{{ name }}" aria-label="넣는 것 이름" autocomplete="off"{% if on == 'in_name' %} autofocus{% if wrong %} aria-invalid="true" aria-describedby="e-s-{{ key }}-ingredients"{% endif %}{% endif %}>
+  <input class="sc-input" name="s-{{ key }}-in_amount" value="{{ amount }}" aria-label="넣는 것 양" autocomplete="off"{% if on == 'in_amount' %} autofocus{% if wrong %} aria-invalid="true" aria-describedby="e-s-{{ key }}-ingredients"{% endif %}{% endif %}>
+  <button class="sc-icon-btn pt-touch" name="del_in" value="{{ key }}:{{ number }}" data-del-in aria-label="{% if name %}{{ name }} {% endif %}넣는 것 빼기"{% if on == 'del_in' %} autofocus{% endif %}>{% include "web/_icon.html" with name="close" size=18 %}</button>
+</div>

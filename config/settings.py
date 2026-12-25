@@ -15,6 +15,8 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_HSTS_SECONDS = int(env.text("SECURE_HSTS_SECONDS") or "0")
+# 레시피 고치기 폼은 순서 50줄에 넣는 것 50개씩까지 칸으로 보낸다(기본값 1000).
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 6000
 
 INSTALLED_APPS = [
     "django.contrib.auth",

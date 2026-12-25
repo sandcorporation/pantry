@@ -105,7 +105,7 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .sc-drawer form:has(input[name="non"]:checked) .pt-when-food { display: none; }
 
 /* 레시피와 기록 */
-textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
+textarea.sc-input { resize: vertical; line-height: 1.55; }
 .pt-crumb { padding-block: var(--space-2); }
 .sc-list.pt-flush { margin-top: calc(-1 * var(--space-4)); border-top: 0; }
 .pt-start { justify-self: start; align-self: start; }
@@ -123,6 +123,25 @@ textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
 .pt-ingrs { display: grid; gap: var(--space-2); }
 .pt-ingr { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 44px; gap: var(--space-2); }
 .pt-ingr .sc-input { min-width: 0; }
+
+/* 레시피 고치기의 순서 줄 */
+.pt-cards { display: grid; gap: var(--space-4); counter-reset: card; }
+.pt-cards:empty { display: none; }
+.pt-card { counter-increment: card; border-color: var(--color-line-strong); }
+.pt-card-head { display: flex; align-items: center; gap: var(--space-1); padding-left: var(--space-3); background: var(--color-tint); border-bottom: 1px solid var(--color-line-strong); }
+.pt-card-no { margin-right: auto; font-weight: 700; color: var(--color-ink); }
+.pt-card-no::after { content: counter(card); }
+.pt-card-body { display: grid; gap: var(--space-4); padding: var(--space-3); }
+.pt-card-body .sc-field { min-width: 0; align-content: start; }
+.pt-cookrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--space-3) var(--space-2); }
+.pt-times { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+.pt-card .sc-select { min-height: 2.75rem; }
+.pt-time { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); }
+.pt-time .sc-input { min-width: 0; padding-inline: .5rem; font-variant-numeric: tabular-nums; }
+/* 조리법에 없는 불·온도 칸은 적은 값도 까닭도 없을 때만 숨긴다 — 스크립트 없이도. 조리법의 갈래는 `data-level`. */
+.pt-card:has(.pt-method option:checked:not([value=""], [data-level="heat"])) .pt-level-heat:not(.is-wrong, :focus-within):has(option[value=""]:checked),
+.pt-card:has(.pt-method option:checked:not([value=""], [data-level="celsius"])) .pt-level-celsius:not(.is-wrong, :focus-within):has(input:placeholder-shown),
+.pt-card:has(.pt-method option:checked:not([value=""], [data-level="watts"])) .pt-level-watts:not(.is-wrong, :focus-within):has(input:placeholder-shown) { display: none; }
 .sc-list > li.pt-cooked { flex-wrap: nowrap; }
 .pt-cooked .sc-list-title { font-size: var(--text-base); }
 .pt-cooked .sc-list-meta { white-space: nowrap; }
@@ -147,7 +166,7 @@ textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
   .sc-page-head { gap: var(--space-2); }
   .sc-page-head > :first-child { flex: 1; min-width: 0; }
   .sc-btn--sm, .sc-toolbar-search, .sc-tabs a { min-height: 44px; }
-  .sc-input, .sc-toolbar-search input { font-size: var(--text-base); }
+  .sc-input, .sc-select, .sc-toolbar-search input { font-size: var(--text-base); }
   .sc-drawer { border-left: 0; }
 }
 @media (min-width: 721px) {
@@ -178,6 +197,7 @@ textarea.sc-input { min-height: 11rem; resize: vertical; line-height: 1.55; }
 .pt-member > div { min-width: 0; overflow-wrap: anywhere; }
 .pt-member > .sc-btn { flex-shrink: 0; }
 .pt-wrap, .pt-clash dt, .pt-clash dd { overflow-wrap: anywhere; }
+.pt-clash dd { white-space: pre-line; }
 .pt-account { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; color: var(--color-ink); }
 .pt-account > span { min-width: 0; }
 .pt-leave { padding-top: var(--space-4); border-top: 1px solid var(--color-line); }

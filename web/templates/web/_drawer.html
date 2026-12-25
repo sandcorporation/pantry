@@ -1,6 +1,6 @@
 {# 목록 위의 서랍. `drawer`: title, close(닫으면 갈 주소), body(속 템플릿: .sc-drawer-body 와 foot). 주소의 화면으로 보낸다. #}
 <dialog class="sc-drawer" id="drawer" aria-labelledby="d-title" data-close="{{ drawer.close }}" open>
-  <form method="post" action="{{ request.path }}" novalidate>
+  <form method="post" action="{{ drawer.action|default:request.path }}" novalidate>
     {% csrf_token %}
     <div class="sc-drawer-head">
       <h2 class="sc-drawer-title" id="d-title" tabindex="-1"{% if drawer.focus_title %} autofocus{% endif %}>{{ drawer.title }}</h2>

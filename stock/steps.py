@@ -103,6 +103,12 @@ class Fault:
     missing: bool = False
     # 그 순서의 조리법(거절 문장에 적는다).
     method: str = ""
+    # 화면에 보일 까닭. `reason` 이 칸 이름이나 AI 에게 하는 말을 담을 때만 따로 둔다.
+    screen: str = ""
+
+    @property
+    def said(self) -> str:
+        return self.screen or self.reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,8 +222,8 @@ class _Line:
         name = self.sent.get("method")
         self.method = METHODS.get(name.strip()) if isinstance(name, str) else None
 
-    def wrong(self, key: str, reason: str) -> None:
-        self.faults.append(Fault(self.index, key, reason, method=self._name()))
+    def wrong(self, key: str, reason: str, screen: str = "") -> None:
+        self.faults.append(Fault(self.index, key, reason, method=self._name(), screen=screen))
 
     def missing(self, key: str) -> None:
         reason = f"{LABELS[key]}{_josa(LABELS[key])} 빠졌습니다."
@@ -325,7 +331,11 @@ class _Line:
         if (end := self.number("seconds_to", SECONDS, said)) is not None:
             step["seconds_to"] = end
             if "seconds" not in self.sent:
-                self.wrong("seconds_to", "범위의 처음인 시간(seconds)을 함께 적어 주세요.")
+                self.wrong(
+                    "seconds_to",
+                    "범위의 처음인 시간(seconds)을 함께 적어 주세요.",
+                    "범위의 처음인 시간을 함께 적어 주세요.",
+                )
             elif seconds is not None and end <= seconds:
                 self.wrong("seconds_to", f"시간({duration(seconds)})보다 길어야 합니다.")
         if until := self.text("until", MAX_UNTIL):
@@ -340,7 +350,8 @@ class _Line:
         if self.method is not None:
             for key in LEVELS:
                 if key in self.sent and key != self.method.level:
-                    self.wrong(key, f"{self.method.name}에는 적지 않습니다. 빼고 보내 주세요.")
+                    said = f"{self.method.name}에는 적지 않습니다."
+                    self.wrong(key, f"{said} 빼고 보내 주세요.", f"{said} 비워 주세요.")
         return step["text"] if set(step) == {"text"} else step
 
 

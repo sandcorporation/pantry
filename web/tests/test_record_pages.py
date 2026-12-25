@@ -79,7 +79,8 @@ def test_a_recipe_is_listed_read_edited_and_the_edit_undone() -> None:
     shown = page(web.get(f"/recipes/{number}/"))
     assert "2인분" in shown and "1/4포기" in shown and "끓인다." in shown
     drawer = page(web.get(f"/recipes/{number}/edit/"))
-    assert 'value="배추김치"' in drawer and "볶는다.\n끓인다." in drawer
+    assert 'value="배추김치"' in drawer
+    assert "\n볶는다.</textarea>" in drawer and "\n끓인다.</textarea>" in drawer
 
     after = web.post(f"/recipes/{number}/edit/", edit_form(), follow=True)
 
