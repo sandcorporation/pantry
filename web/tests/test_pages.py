@@ -6,7 +6,7 @@ from django.test import Client
 
 from accounts.identity import find_or_create_user
 from config.tests.support import rpc
-from web.views import with_eul
+from web.words import with_eul
 
 METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
 

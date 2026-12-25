@@ -28,6 +28,8 @@ make run                  # http://127.0.0.1:8000
 | 경로 | 쓰임 |
 | --- | --- |
 | `/` | 로그인·집 만들기·재고 |
+| `/add/`, `/stock/<번호>/` | 재고 더하기·고치기 |
+| `/undo/<묶음>/` | 되돌리기(POST) |
 | `/invite/` | 초대 받기. 링크는 `/invite/#<토큰>` |
 | `/kit/auth/social/sandcorp/callback/` | 로그인 콜백(인증 서버에 등록) |
 | `/mcp` | MCP(POST) |

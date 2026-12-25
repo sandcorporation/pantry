@@ -7,14 +7,21 @@
   <link rel="stylesheet" href="/assets/design/v0.8.0/fonts.css">
   <link rel="stylesheet" href="/assets/design/v0.8.0/sandcorp.css">
   <link rel="stylesheet" href="/assets/app/app.css">
+  <script src="/assets/app/app.js" defer></script>
 </head>
 <body>
 <div class="sc-app">
-  {% block mast %}{% endblock %}
+  {% block mast %}{% if current %}
+    <header class="sc-masthead pt-col pt-has-tabs">
+      <div class="sc-masthead-row"><a class="sc-brand" href="/">Pantry</a><p class="sc-masthead-meta">{{ home.name }}</p></div>
+      <nav class="sc-nav" aria-label="주 메뉴">{% include "web/_nav.html" %}</nav>
+    </header>
+  {% endif %}{% endblock %}
   <main class="sc-app-page pt-col">{% block main %}{% endblock %}</main>
-  {% if notice %}
-    <div class="pt-dock"><div class="sc-savebar" role="status"><span class="sc-savebar-text">{{ notice }}</span></div></div>
-  {% endif %}
+  {% include "web/_dock.html" %}
 </div>
+{% if drawer %}{% include "web/_drawer.html" %}{% endif %}
+<div class="sc-visually-hidden" id="live" role="status"></div>
+<div class="sc-visually-hidden" id="alert" role="alert"></div>
 </body>
 </html>

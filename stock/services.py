@@ -656,6 +656,13 @@ def finish_shopping(principal: Principal) -> Finished:
 
 
 # ── 재고 ─────────────────────────────────────────────────────────────────────
+def get_stock(principal: Principal, item_id: int) -> StockItem:
+    """이 집의 줄 하나(다 쓴 줄 포함). 다른 집의 번호는 없는 번호와 같다."""
+    require(principal, "pantry.read")
+    item = StockItem.objects.filter(pk=item_id).first() if 0 < item_id < 2**63 else None
+    if item is None:
+        raise NotFound("그 줄이 없습니다.")
+    return item
 
 
 def list_stock(principal: Principal) -> list[StockItem]:

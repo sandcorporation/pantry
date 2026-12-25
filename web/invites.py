@@ -21,6 +21,7 @@ from sandcorp_kit.perm.check import current_principal
 from sandcorp_kit.perm.invites import InviteUnusable
 
 from accounts import homes, invites
+from web.notices import tell
 
 COOKIE = "pantry_invite"
 # 로그인·가입을 마치고 돌아올 만큼만 들고 있는다.
@@ -125,5 +126,5 @@ def accept(request: HttpRequest) -> HttpResponse:
     except (NotFound, InviteUnusable, TenantForbidden, invites.OtherHome) as error:
         return _refused(request, error)
     if accepted.joined:
-        request.session["notice"] = f"{accepted.tenant.name}에 들어왔습니다."
+        tell(request, f"{accepted.tenant.name}에 들어왔습니다.")
     return _forget(redirect("home"))

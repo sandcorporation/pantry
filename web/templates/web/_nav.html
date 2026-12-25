@@ -1,0 +1,1 @@
+{% for item in nav_items %}<a href="{% url item.url_name %}"{% if item.key == current %} aria-current="page"{% endif %}>{% if icons %}{% include "web/_icon.html" with name=item.key %}{% endif %}<span>{{ item.label }}</span></a>{% endfor %}
