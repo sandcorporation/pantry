@@ -434,12 +434,22 @@ class UndoChangeArgs(ToolArgs):
 
 
 class DinerInput(Strict):
-    """목록 두 칸을 꼭 받는다 — 빠뜨린 칸이 못 먹는 것을 지우지 않게."""
+    """`cannot_eat`·`dislikes` 는 꼭 받는다 — 빠뜨린 칸이 못 먹는 것을 지우지 않게. `can_eat` 은
+    안 보내면 저장된 값을 둔다."""
 
     nickname: str = Field(
         description="별명. 실명 말고, 누가 말해도 같은 사람을 가리키는 말. 한 집에서 겹치지 않는다"
     )
     cannot_eat: list[str] = Field(description="이 사람이 못 먹는 것. 식재료 이름만. 없으면 []")
+    can_eat: list[str] | None = Field(
+        default=None,
+        description=(
+            "이 사람이 먹어도 되는 것(못 먹는 것과 헷갈리지만 괜찮은 것). "
+            "그 사람의 cannot_eat 보다 "
+            "먼저다. 안 보내거나 null 이면 같은 별명의 저장된 값을 그대로 두고, 같은 별명이 없으면 "
+            "빈 목록이다. 비우려면 []. 추측으로 적지 않는다"
+        ),
+    )
     dislikes: list[str] = Field(description="이 사람이 싫어하는 것. 없으면 []")
 
 

@@ -176,7 +176,8 @@ def test_the_invite_says_what_is_shared() -> None:
 
     page = _open(Client(), token)
 
-    assert "재고·장보기·레시피·기록과 못 먹는 것·싫어하는 것을 함께 보고 고칩니다." in page
+    said = "재고·장보기·레시피·기록과 못 먹는 것·먹어도 되는 것·싫어하는 것을 함께 보고 고칩니다."
+    assert said in page
 
 
 @pytest.mark.django_db

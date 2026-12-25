@@ -67,6 +67,7 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
     stock=재고, recent=최근 3일에 들어온 줄(다 쓴 것 포함. 산 것을 저장하기 전에 이름이
     조금 다른 겹침을 여기서 맞춘다), shopping=장보기 목록, home=집 정보(인원·모두의 못 먹는 것과
     싫어하는 것·사람별 diners·조리 도구), cooked=최근 30일 해 먹은 것, recipes=저장한 레시피 이름.
+    diners 의 사람마다 `can_eat`(먹어도 되는 것)이 늘 있고, 그 사람의 cannot_eat 보다 먼저다.
     `today` 는 한국 날짜다."""
     args.checked()
     who = context.principal
@@ -195,9 +196,14 @@ def undo_change(context: ToolContext, args: UndoChangeArgs) -> dict[str, object]
 def update_home(context: ToolContext, args: UpdateHomeArgs) -> dict[str, object]:
     """집 정보를 고친다. 보낸 칸만 바뀌고 목록은 전체를 바꾼다.
 
-    `cannot_eat`·`dislikes` 는 모두의 것, `diners` 는 사람별(별명·못 먹는 것·싫어하는 것)이다.
+    `cannot_eat`·`dislikes` 는 모두의 것, `diners` 는 사람별(별명·못 먹는 것·먹어도 되는 것·싫어하는
+    것)이다.
     `diners` 를 보내면 보내지 않은 사람은 지워진다. 한 사람만 고칠 때도 get_pantry 의 home.diners 를
     먼저 읽고, 고친 것을 합쳐 모든 사람을 보낸다. `diners` 를 아예 보내지 않으면 바꾸지 않는다.
+
+    사람의 `can_eat` 을 보내지 않으면(null 도) 같은 별명의 저장된 값을 그대로 둔다. 같은 별명이
+    없으면(새 사람, 별명을 바꾼 사람) 빈 목록이니, 별명을 바꿀 때는 `can_eat` 을 함께 보낸다.
+    `[]` 를 보내면 비운다. 한 사람의 cannot_eat 과 can_eat 에 같은 글이 있으면 저장하지 않는다.
 
     말하는 사람의 별명을 모르면 여쭙는다. 「나」나 「짝」처럼 말하는 사람에 따라 달라지는 말은
     별명으로 저장하지 않는다 — 두 사람이 각자 AI 를 쓰면 누구인지 알 수 없다. 이미 그렇게 적힌
@@ -205,7 +211,9 @@ def update_home(context: ToolContext, args: UpdateHomeArgs) -> dict[str, object]
     args.checked()
     diners = None
     if args.diners is not None:
-        diners = [services.Diner(d.nickname, d.cannot_eat, d.dislikes) for d in args.diners]
+        diners = [
+            services.Diner(d.nickname, d.cannot_eat, d.dislikes, d.can_eat) for d in args.diners
+        ]
     change = services.UpdateHome(
         args.version, args.name, args.people, args.cannot_eat, args.dislikes, args.tools, diners
     )

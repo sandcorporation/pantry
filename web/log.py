@@ -32,7 +32,11 @@ HOME_LABELS = [
     ("dislikes", "모두 · 싫어하는 것"),
     ("tools", "조리 도구"),
 ]
-DINER_LABELS = [("cannot_eat", "못 먹는 것"), ("dislikes", "싫어하는 것")]
+DINER_LABELS = [
+    ("cannot_eat", "못 먹는 것"),
+    ("can_eat", "먹어도 되는 것"),
+    ("dislikes", "싫어하는 것"),
+]
 
 type Row = dict[str, Any]
 # (이전, 이후). 이전이 None 이면 이후만 적는다.

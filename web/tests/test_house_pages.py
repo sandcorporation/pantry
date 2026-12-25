@@ -85,7 +85,8 @@ def test_the_owner_alone_sees_the_member_controls_and_the_family_sees_leaving() 
     for shared in (owners, familys):
         assert f'value="{settings.MCP_RESOURCE}"' in shared
         assert "AI 앱의 커넥터 설정에 이 주소를 붙여 넣으세요." in shared
-        assert "재고·장보기·레시피와 못 먹는 것·싫어하는 것을 읽고 고칩니다." in shared
+        said = "재고·장보기·레시피와 못 먹는 것·먹어도 되는 것·싫어하는 것을 읽고 고칩니다."
+        assert said in shared
         assert 'action="/logout/"' in shared
     # 메일과 로그아웃은 재고에서 집으로 옮겼고, 빈 재고의 「AI 연결」은 여기로 온다.
     stock = page(boss.get("/"))
