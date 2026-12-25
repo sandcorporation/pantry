@@ -21,12 +21,17 @@ from accounts import departure, homes, invites, withdrawal
 from accounts.models import WebhookReceipt
 from config.tests.support import (
     Idp,
+    add_args,
     at_home,
+    call,
     invite_in,
     notify,
     open_home,
+    result,
     web_principal,
 )
+from stock.batches import Draft
+from stock.models import Batch
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -276,3 +281,36 @@ def test_the_same_notice_arriving_twice_at_once_is_handled_once(
     assert handled == ["owner"]
     assert WebhookReceipt.objects.count() == 1
     assert _members() == {family.pk: "owner"}
+
+
+def test_a_write_in_flight_is_renamed_with_the_rest(
+    idp: Idp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    open_home(idp, "old", "우리 집")
+    token = idp.token("old")
+
+    _, status = _overlap(
+        monkeypatch,
+        (Draft, "create"),
+        lambda: result(call(token, "apply_changes", add_args("두부"))),
+        lambda: notify("user.merged", from_sub="old", to_sub="new"),
+    )
+
+    assert status == 204
+    (survivor,) = _members()
+    assert [b.actor_id for b in Batch.unscoped(reason="시험: 누가")] == [survivor]
+
+
+def test_an_invite_cannot_be_made_while_the_home_is_being_deleted(
+    idp: Idp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner, _ = open_home(idp, "owner", "우리 집")
+
+    def invite() -> None:
+        with at_home(owner) as principal:
+            invites.create(principal)
+
+    status, refused = _overlap(monkeypatch, _WITHDRAWING, _withdraw(), invite)
+
+    assert status == 204
+    assert isinstance(refused, NotFound), refused
