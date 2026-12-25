@@ -314,3 +314,20 @@ def test_an_invite_cannot_be_made_while_the_home_is_being_deleted(
 
     assert status == 204
     assert isinstance(refused, NotFound), refused
+
+
+def test_a_survivor_withdrawing_while_the_merge_runs_takes_the_home_along(
+    idp: Idp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """남는 계정이 아직 이 앱에 없으면 잠글 행이 없다 — 알림끼리 차례를 선다."""
+    open_home(idp, "old", "우리 집")
+
+    statuses = _overlap(
+        monkeypatch,
+        _WITHDRAWING,
+        lambda: notify("user.merged", from_sub="old", to_sub="new"),
+        _withdraw("new"),
+    )
+
+    assert statuses == (204, 204)
+    assert not Tenant.objects.exists() and _members() == {}
