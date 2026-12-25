@@ -25,14 +25,7 @@ SANDCORP_KIT = {
     "TESTING": True,
     "AUTH": {
         **SANDCORP_KIT["AUTH"],
-        "TRUSTED_ISSUERS": [
-            {
-                "iss": TEST_ISSUER,
-                "jwks_uri": f"{TEST_ISSUER}jwks",
-                "audience": MCP_RESOURCE,
-                "scopes_supported": SCOPES,
-            }
-        ],
+        "TRUSTED_ISSUERS": [trusted_issuer(TEST_ISSUER, f"{TEST_ISSUER}jwks", MCP_RESOURCE)],
         "RESOURCES": [MCP_RESOURCE],
         "PROVIDERS": {
             "sandcorp": {

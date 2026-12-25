@@ -106,16 +106,22 @@ if _ISSUER and _CLIENT_ID and _CLIENT_SECRET:
         **({"post_logout_redirect_uri": _POST_LOGOUT} if _POST_LOGOUT else {}),
     }
 
+
+def trusted_issuer(iss: str, jwks_uri: str, audience: str) -> dict[str, Any]:
+    """`/mcp` 토큰 발급자 항목. 시험 설정도 이것으로 만든다."""
+    return {
+        "iss": iss,
+        "jwks_uri": jwks_uri,
+        "audience": audience,
+        # 로그인 서버는 액세스 토큰 헤더에 `JWT` 를 넣는다. `at+jwt` 는 RFC 9068 의 값이다.
+        "typ": ["at+jwt", "JWT"],
+        "scopes_supported": SCOPES,
+    }
+
+
 _TRUSTED_ISSUERS: list[dict[str, Any]] = []
 if _ISSUER and _JWKS_URI and MCP_RESOURCE:
-    _TRUSTED_ISSUERS.append(
-        {
-            "iss": _ISSUER,
-            "jwks_uri": _JWKS_URI,
-            "audience": MCP_RESOURCE,
-            "scopes_supported": SCOPES,
-        }
-    )
+    _TRUSTED_ISSUERS.append(trusted_issuer(_ISSUER, _JWKS_URI, MCP_RESOURCE))
 
 SANDCORP_KIT: dict[str, Any] = {
     "TENANCY": "multi",
