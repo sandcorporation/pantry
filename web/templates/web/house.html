@@ -8,8 +8,25 @@
     <div class="sc-section-head"><h2 class="pt-h2">집 정보</h2>{% if own %}<a class="sc-btn sc-btn--secondary sc-btn--sm" id="edit-home" href="{% url 'edit-home' %}"{% if notice.focus == 'edit-home' %} autofocus{% endif %}>고치기</a>{% endif %}</div>
     <dl class="pt-dl">
       <div><dt>인원</dt><dd>{{ info.people }}명</dd></div>
-      {% for label, value in lists %}<div><dt>{{ label }}</dt><dd>{% if value %}{{ value }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd></div>{% endfor %}
+      <div><dt>조리 도구</dt><dd>{% if info.tools %}{{ info.tools|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd></div>
     </dl>
+    <h3 class="pt-h2 pt-group-title">모두</h3>
+    <dl class="pt-dl">
+      <div><dt>못 먹는 것</dt><dd>{% if info.cannot_eat %}{{ info.cannot_eat|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd></div>
+      <div><dt>싫어하는 것</dt><dd>{% if info.dislikes %}{{ info.dislikes|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd></div>
+    </dl>
+    {% if info.diners %}
+      <h3 class="pt-h2 pt-group-title">사람별</h3>
+      <dl class="pt-dl pt-diners">
+        {% for diner in info.diners %}
+          <div>
+            <dt>{{ diner.nickname }}</dt>
+            <dd><span class="pt-muted">못 먹는 것</span> {% if diner.cannot_eat %}{{ diner.cannot_eat|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd>
+            <dd><span class="pt-muted">싫어하는 것</span> {% if diner.dislikes %}{{ diner.dislikes|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd>
+          </div>
+        {% endfor %}
+      </dl>
+    {% endif %}
   </section>
   <div class="pt-stack">
     <section>

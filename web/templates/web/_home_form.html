@@ -1,4 +1,6 @@
 {% with form=drawer.form %}
+{# Enter 는 첫 단추를 누른다 — 사람 빼기가 아니라 저장이어야 한다. #}
+<button class="sc-visually-hidden" tabindex="-1" aria-hidden="true">저장</button>
 <div class="sc-drawer-body">
   {% if drawer.failure %}<div class="sc-alert sc-alert--error" role="alert">{{ drawer.failure }}</div>{% endif %}
   <input type="hidden" name="version" value="{{ form.version.value|default_if_none:'' }}">
@@ -16,17 +18,31 @@
     </div>
     {% include "web/_field_error.html" with errors=form.people.errors id="people" %}
   </div>
-  <div class="sc-field">
-    <label class="sc-field-label" for="f-cannot_eat">못 먹는 것</label>
-    <input class="sc-input" id="f-cannot_eat" name="cannot_eat" value="{{ form.cannot_eat.value|default_if_none:'' }}" autocomplete="off" aria-describedby="h-cannot_eat{% if form.cannot_eat.errors %} e-cannot_eat" aria-invalid="true{% endif %}">
-    <span class="sc-field-hint" id="h-cannot_eat">피해야 할 식재료 이름만 적어 주세요 · 쉼표로 나눕니다</span>
-    {% include "web/_field_error.html" with errors=form.cannot_eat.errors id="cannot_eat" %}
+  <div class="pt-group" role="group" aria-labelledby="all-l">
+    <h3 class="pt-h2" id="all-l">모두</h3>
+    <div class="sc-field">
+      <label class="sc-field-label" for="f-cannot_eat">못 먹는 것</label>
+      <input class="sc-input" id="f-cannot_eat" name="cannot_eat" value="{{ form.cannot_eat.value|default_if_none:'' }}" autocomplete="off" aria-describedby="h-cannot_eat{% if form.cannot_eat.errors %} e-cannot_eat" aria-invalid="true{% endif %}">
+      <span class="sc-field-hint" id="h-cannot_eat">피해야 할 식재료 이름만 적어 주세요 · 쉼표로 나눕니다</span>
+      {% include "web/_field_error.html" with errors=form.cannot_eat.errors id="cannot_eat" %}
+    </div>
+    <div class="sc-field">
+      <label class="sc-field-label" for="f-dislikes">싫어하는 것</label>
+      <input class="sc-input" id="f-dislikes" name="dislikes" value="{{ form.dislikes.value|default_if_none:'' }}" autocomplete="off" aria-describedby="h-dislikes{% if form.dislikes.errors %} e-dislikes" aria-invalid="true{% endif %}">
+      <span class="sc-field-hint" id="h-dislikes">쉼표로 나눕니다</span>
+      {% include "web/_field_error.html" with errors=form.dislikes.errors id="dislikes" %}
+    </div>
   </div>
-  <div class="sc-field">
-    <label class="sc-field-label" for="f-dislikes">싫어하는 것</label>
-    <input class="sc-input" id="f-dislikes" name="dislikes" value="{{ form.dislikes.value|default_if_none:'' }}" autocomplete="off" aria-describedby="h-dislikes{% if form.dislikes.errors %} e-dislikes" aria-invalid="true{% endif %}">
-    <span class="sc-field-hint" id="h-dislikes">쉼표로 나눕니다</span>
-    {% include "web/_field_error.html" with errors=form.dislikes.errors id="dislikes" %}
+  <div class="pt-group" role="group" aria-labelledby="diners-l">
+    <h3 class="pt-h2" id="diners-l">사람별</h3>
+    <span class="sc-field-hint" id="h-nickname">별명은 실명 대신 적어 주세요</span>
+    <input type="hidden" name="diners" value="1">
+    <div class="pt-diners-edit" data-rows>
+      {% for row in drawer.diners %}{% include "web/_diner_row.html" with number=forloop.counter %}{% endfor %}
+    </div>
+    <template data-row-template>{% include "web/_diner_row.html" with row=None number=0 %}</template>
+    <button class="sc-btn sc-btn--secondary sc-btn--sm pt-start" name="add_diner" value="1" data-add-row{% if drawer.focus_add %} autofocus{% endif %}>사람 더하기</button>
+    {% if drawer.diners_error %}<span class="sc-field-error" id="e-diners" role="alert">{{ drawer.diners_error }}</span>{% endif %}
   </div>
   <div class="sc-field">
     <label class="sc-field-label" for="f-tools">조리 도구</label>

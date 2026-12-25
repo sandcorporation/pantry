@@ -74,7 +74,11 @@ def _reason(error: ErrorDetails) -> str:
     return _REASONS.get(kind, "값의 모양이 틀렸습니다.")
 
 
-def _field(location: tuple[int | str, ...]) -> str:
+def _field(error: ErrorDetails) -> str:
+    location = error["loc"]
+    # 별명을 칸 이름으로 적어 보내면 모르는 칸의 이름이 곧 별명이다.
+    if location[:1] == ("diners",) and error["type"] == "extra_forbidden":
+        location = location[:-1]
     # `stock:add` 같은 갈래 이름은 입력의 칸이 아니다.
     return ".".join(str(part) for part in location if ":" not in str(part))
 
@@ -93,7 +97,7 @@ class ToolArgs(Strict):
             return handler(data)
         except ValidationError as failure:
             broken = cls.model_construct()
-            broken._wrong = [(_field(e["loc"]), _reason(e)) for e in failure.errors()]
+            broken._wrong = [(_field(e), _reason(e)) for e in failure.errors()]
             return broken
 
     def checked(self) -> None:
@@ -377,15 +381,32 @@ class UndoChangeArgs(ToolArgs):
     batch: int = Field(description="되돌릴 묶음 번호")
 
 
+class DinerInput(Strict):
+    """목록 두 칸을 꼭 받는다 — 빠뜨린 칸이 못 먹는 것을 지우지 않게."""
+
+    nickname: str = Field(description="별명(실명 대신). 한 집에서 겹치지 않는다")
+    cannot_eat: list[str] = Field(description="이 사람이 못 먹는 것. 식재료 이름만. 없으면 []")
+    dislikes: list[str] = Field(description="이 사람이 싫어하는 것. 없으면 []")
+
+
 class UpdateHomeArgs(ToolArgs):
     """보낸 칸만 고친다. 목록은 전체를 바꾼다."""
 
     version: int = Field(description="get_pantry 의 home.version")
     name: str | None = Field(default=None, description="집 이름")
     people: int | None = Field(default=None, description="인원")
-    cannot_eat: list[str] | None = Field(default=None, description="못 먹는 것. 식재료 이름만")
-    dislikes: list[str] | None = Field(default=None, description="싫어하는 것")
+    cannot_eat: list[str] | None = Field(
+        default=None, description="모두가 못 먹는 것. 식재료 이름만"
+    )
+    dislikes: list[str] | None = Field(default=None, description="모두가 싫어하는 것")
     tools: list[str] | None = Field(default=None, description="조리 도구")
+    diners: list[DinerInput] | None = Field(
+        default=None,
+        description=(
+            "사람별 목록 전체. 여기 없는 사람은 지워지므로 get_pantry 의 home.diners 에 고친 것을 "
+            "합쳐 모두 보낸다. 바꾸지 않으려면 칸을 보내지 않는다"
+        ),
+    )
 
 
 # ── 서비스의 변경으로 ────────────────────────────────────────────────────────

@@ -65,6 +65,7 @@ def test_stock_added_on_the_web_shows_in_get_pantry(idp: Idp) -> None:
         "cannot_eat": [],
         "dislikes": [],
         "tools": [],
+        "diners": [],
     }
 
 

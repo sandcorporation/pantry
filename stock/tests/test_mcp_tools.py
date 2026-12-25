@@ -232,6 +232,7 @@ def test_get_pantry_gives_everything_at_once(token: str) -> None:
         "cannot_eat": ["땅콩"],
         "dislikes": ["가지"],
         "tools": ["오븐"],
+        "diners": [],
     }
     recipe = result(call(token, "get_recipe", {"id": seen["recipes"][0]["id"]}))
     assert recipe["ingredients"] == [{"name": "쌀", "amount": "1컵"}]

@@ -47,15 +47,20 @@ class Target:
         return {**values, "version": getattr(row, "version")}  # noqa: B009
 
     def loaded(self, values: Values) -> Values:
-        """저장해 둔 값을 모델 칸의 파이썬 값으로."""
+        """저장해 둔 값을 모델 칸의 파이썬 값으로. 칸이 생기기 전의 묶음에는 그 칸이 없다."""
         meta = self.model._meta
-        return {name: meta.get_field(name).to_python(values[name]) for name in self.fields}  # type: ignore[union-attr]
+        return {
+            name: meta.get_field(name).to_python(values[name])  # type: ignore[union-attr]
+            for name in self.fields
+            if name in values
+        }
 
     def same(self, left: Values | None, right: Values | None) -> bool:
-        """버전을 뺀 값이 같은가. 둘 다 없음(지운 줄)도 같다."""
+        """버전을 뺀 값이 같은가. 둘 다 없음(지운 줄)도 같다. 한쪽에 없는 칸은 견주지 않는다."""
         if left is None or right is None:
             return left is right
-        return self.loaded(left) == self.loaded(right)
+        mine, theirs = self.loaded(left), self.loaded(right)
+        return all(mine[name] == theirs[name] for name in mine.keys() & theirs.keys())
 
     def held_outside(self, ids: Sequence[str]) -> frozenset[object]:
         """`ids` 가 아닌 줄이 가진 `once` 값."""
@@ -100,7 +105,9 @@ class _HomeTarget(Target):
         return {**Target(self.key, self.model, columns).loaded(values), "name": values["name"]}
 
 
-HOME = _HomeTarget("home", HomeInfo, ("name", "people", "cannot_eat", "dislikes", "tools"))
+HOME = _HomeTarget(
+    "home", HomeInfo, ("name", "people", "cannot_eat", "dislikes", "tools", "diners")
+)
 SHOPPING = Target(
     "shopping",
     ShoppingItem,

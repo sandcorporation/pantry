@@ -21,16 +21,16 @@
   </div>
   <div class="sc-field" role="group" aria-labelledby="ing-l">
     <span class="sc-field-label" id="ing-l">재료</span>
-    <div class="pt-ingrs" id="ingrs">
+    <div class="pt-ingrs" id="ingrs" data-rows>
       {% for name, amount in drawer.lines %}
-        <div class="pt-ingr">
+        <div class="pt-ingr" data-row>
           <input class="sc-input" name="ingredient_name" value="{{ name }}" aria-label="재료 이름" autocomplete="off"{% if drawer.focus_line == forloop.counter|stringformat:'d' %} autofocus{% endif %}>
           <input class="sc-input" name="ingredient_amount" value="{{ amount }}" aria-label="재료 양" autocomplete="off">
           <button class="sc-icon-btn pt-touch" name="del_row" value="{{ forloop.counter }}" data-del-row aria-label="{% if name %}{{ name }} {% endif %}재료 빼기">{% include "web/_icon.html" with name="close" size=18 %}</button>
         </div>
       {% endfor %}
     </div>
-    <template id="ingr-row"><div class="pt-ingr"><input class="sc-input" name="ingredient_name" aria-label="재료 이름" autocomplete="off"><input class="sc-input" name="ingredient_amount" aria-label="재료 양" autocomplete="off"><button type="button" class="sc-icon-btn pt-touch" data-del-row aria-label="재료 빼기">{% include "web/_icon.html" with name="close" size=18 %}</button></div></template>
+    <template data-row-template><div class="pt-ingr" data-row><input class="sc-input" name="ingredient_name" aria-label="재료 이름" autocomplete="off"><input class="sc-input" name="ingredient_amount" aria-label="재료 양" autocomplete="off"><button type="button" class="sc-icon-btn pt-touch" data-del-row aria-label="재료 빼기">{% include "web/_icon.html" with name="close" size=18 %}</button></div></template>
     <button class="sc-btn sc-btn--secondary sc-btn--sm pt-start" id="add-ingr" name="add_row" value="1" data-add-row>재료 더하기</button>
     {% include "web/_field_error.html" with errors=form.ingredients.errors id="ingredients" %}
   </div>

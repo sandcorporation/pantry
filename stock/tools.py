@@ -63,8 +63,9 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
     """집의 자료를 한 번에 읽는다.
 
     stock=재고, recent=최근 3일에 들어온 줄(다 쓴 것 포함. 산 것을 저장하기 전에 이름이
-    조금 다른 겹침을 여기서 맞춘다), shopping=장보기 목록, home=집 정보(인원·못 먹는 것·싫어하는 것·
-    조리 도구), cooked=최근 30일 해 먹은 것, recipes=저장한 레시피 이름. `today` 는 한국 날짜다."""
+    조금 다른 겹침을 여기서 맞춘다), shopping=장보기 목록, home=집 정보(인원·모두의 못 먹는 것과
+    싫어하는 것·사람별 diners·조리 도구), cooked=최근 30일 해 먹은 것, recipes=저장한 레시피 이름.
+    `today` 는 한국 날짜다."""
     args.checked()
     who = context.principal
     today = localdate(now())
@@ -168,7 +169,10 @@ def finish_shopping(context: ToolContext, args: NoArgs) -> dict[str, object]:
 
 @tool(name="undo_change", scope="pantry.write", args=UndoChangeArgs)
 def undo_change(context: ToolContext, args: UndoChangeArgs) -> dict[str, object]:
-    """묶음 하나를 되돌린다. 뒤에 같은 줄을 고친 묶음이 있으면 먼저 되돌릴 번호를 알려 준다."""
+    """묶음 하나를 되돌린다. 뒤에 같은 줄을 고친 묶음이 있으면 먼저 되돌릴 번호를 알려 준다.
+
+    답의 `kept` 는 같은 이름의 장보기 줄이 이미 있어 되살리지 않고 있는 줄을 둔 이름이다(다른 도구의
+    답에서는 늘 비어 있다)."""
     args.checked()
     try:
         saved = services.undo(context.principal, args.batch)
@@ -180,10 +184,17 @@ def undo_change(context: ToolContext, args: UndoChangeArgs) -> dict[str, object]
 
 @tool(name="update_home", scope="pantry.manage", args=UpdateHomeArgs)
 def update_home(context: ToolContext, args: UpdateHomeArgs) -> dict[str, object]:
-    """집 정보를 고친다(집주인만). 보낸 칸만 바뀌고 목록은 전체를 바꾼다."""
+    """집 정보를 고친다(집주인만). 보낸 칸만 바뀌고 목록은 전체를 바꾼다.
+
+    `cannot_eat`·`dislikes` 는 모두의 것, `diners` 는 사람별(별명·못 먹는 것·싫어하는 것)이다.
+    `diners` 를 보내면 보내지 않은 사람은 지워진다. 한 사람만 고칠 때도 get_pantry 의 home.diners 를
+    먼저 읽고, 고친 것을 합쳐 모든 사람을 보낸다. `diners` 를 아예 보내지 않으면 바꾸지 않는다."""
     args.checked()
+    diners = None
+    if args.diners is not None:
+        diners = [services.Diner(d.nickname, d.cannot_eat, d.dislikes) for d in args.diners]
     change = services.UpdateHome(
-        args.version, args.name, args.people, args.cannot_eat, args.dislikes, args.tools
+        args.version, args.name, args.people, args.cannot_eat, args.dislikes, args.tools, diners
     )
     try:
         saved = services.apply_changes(context.principal, [change])

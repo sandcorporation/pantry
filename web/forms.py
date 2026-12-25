@@ -10,6 +10,11 @@ COUNT_MISSING = "개수를 적어 주세요."
 DATE_MISSING = "날짜를 골라 주세요."
 
 
+def split_list(text: str) -> list[str]:
+    """쉼표로 나눈 목록 칸."""
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
 class HomeForm(forms.Form):
     name = forms.CharField(
         max_length=50,
@@ -52,7 +57,7 @@ class HomeInfoForm(HomeForm):
     version = forms.IntegerField(required=False)
 
     def items(self, name: str) -> list[str]:
-        return [part.strip() for part in self.cleaned_data[name].split(",") if part.strip()]
+        return split_list(self.cleaned_data[name])
 
 
 class StockForm(forms.Form):

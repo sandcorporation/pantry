@@ -245,7 +245,7 @@ def test_someone_else_fixed_it_first_then_choose() -> None:
     assert clash.status_code == 409
     html = page(clash)
     assert "다른 사람이 먼저 고쳤습니다" in html
-    assert "가족: 4모" in html and "나: 2모" in html
+    assert "가족: 4모" in html and "내 값: 2모" in html
     assert "가족: 냉장" not in html  # 같은 칸은 안 보인다
     assert "내 값으로 바꾸기" in html and "가족 값 그대로 두기" in html
 
@@ -266,7 +266,7 @@ def test_removing_a_line_someone_changed_asks_first() -> None:
     clash = web.post(f"/stock/{item_id}/", {"intent": "remove", "version": "1"})
 
     assert clash.status_code == 409
-    assert "나: 목록에서 지우기" in page(clash)
+    assert "내 값: 목록에서 지우기" in page(clash)
     assert held(user, item_id).count == 3
 
 
