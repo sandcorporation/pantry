@@ -193,6 +193,7 @@ def test_the_serving_follows_the_servings_and_the_ingredients(owner: User, token
         (90, "200g(2개)", "400g(4개)", None),
         (90, "1모 반", "2모 반", None),
         (90, "1모반", "2모반", None),
+        (90, "1개반정도", "2개반정도", None),
         (90, "1,000g", "2,000g", None),
         (90, "1/0컵", "1컵", None),
         (90, "1컵", "1/0컵", None),

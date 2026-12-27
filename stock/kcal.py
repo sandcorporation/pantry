@@ -55,8 +55,8 @@ def _quantity(amount: str) -> tuple[Fraction, str] | None:
     if found is None:
         return None
     unit = found["unit"]
-    # 빈칸·숫자·물결표가 남으면 수가 둘이거나 범위일 수 있다. 「1모 반」의 「반」도 수다.
-    if not all(char.isalpha() or char in _UNIT_SIGNS for char in unit) or unit.endswith("반"):
+    # 빈칸·숫자·물결표가 남으면 수가 둘이거나 범위일 수 있다. 「1모 반」「1개반정도」의 반도 수다.
+    if not all(char.isalpha() or char in _UNIT_SIGNS for char in unit) or "반" in unit:
         return None
     if found["number"]:
         return Fraction(found["number"]), unit
