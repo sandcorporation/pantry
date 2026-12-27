@@ -5,6 +5,8 @@ from django.db import models
 from django.db.models import Q
 from sandcorp_kit.core.models import Tenant, TenantScoped
 
+from stock.kcal import PerServing, per_serving
+
 
 class Amount(models.TextChoices):
     COUNT = "count", "개수"
@@ -173,15 +175,19 @@ class CookLog(TenantScoped):
 class Recipe(TenantScoped):
     name = models.CharField(max_length=50)
     servings = models.PositiveSmallIntegerField()
-    # 1인분 열량. 이 칸을 모르는 이전 이미지가 행을 더해도 실패하지 않게 빈 값을 받는다.
-    kcal_per_serving = models.PositiveSmallIntegerField(null=True, blank=True)
-    # 차례가 있는 목록. 재료는 {"name", "amount"}, 순서는 글이거나 칸 객체(`stock/steps.py`).
+    # 차례가 있는 목록. 재료는 {"name", "amount", "kcal"}(`kcal` 은 비면 적지 않는다), 순서는
+    # 글이거나 칸 객체(`stock/steps.py`). DB 에는 안 쓰는 `kcal_per_serving` 열이 남아 있다.
     ingredients = models.JSONField(default=list, blank=True)
     steps = models.JSONField(default=list, blank=True)
     version = models.PositiveIntegerField(default=1)
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def kcal(self) -> PerServing:
+        """1인분 열량. 저장하지 않고 재료에서 계산한다."""
+        return per_serving(self.ingredients, self.servings)
 
 
 class HomeInfo(TenantScoped):

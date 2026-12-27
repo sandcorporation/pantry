@@ -17,17 +17,20 @@ from sandcorp_kit.perm.check import require
 
 from stock import steps as recipe_steps
 from stock.batches import COOK, HOME, RECIPE, STOCK, Draft, Target, Values
+from stock.kcal import KCAL_RANGE, MAX_KCAL, MIN_KCAL, per_serving
 from stock.models import CookLog, HomeInfo, Recipe
 from stock.steps import MAX_INGREDIENT_AMOUNT, MAX_ITEMS, MAX_NAME
 
 MAX_NOTE = 200
 MAX_PEOPLE = 99
-MIN_KCAL, MAX_KCAL = 1, 5000
-KCAL_RANGE = f"{MIN_KCAL} 이상 {MAX_KCAL} 이하 정수로 적어 주세요."
-KCAL_MISSING = (
-    "1인분 칼로리(kcal_per_serving)가 빠졌습니다. 재료와 양으로 어림해 "
-    f"{MIN_KCAL} 이상 {MAX_KCAL} 이하 정수로 보내 주세요. 어림할 수 없으면 null 을 보내 주세요. "
-    f"{recipe_steps.OLD_SCHEMA}"
+HOW_TO_SEND_KCAL = (
+    "재료마다 kcal 에 적은 양 전체의 열량을 어림해 "
+    f"{MIN_KCAL} 이상 {MAX_KCAL} 이하 정수로 보내 주세요. 어림할 수 없으면 null 을 보내 주세요."
+)
+# 옛 도구 설명을 든 AI 가 보낸 `kcal_per_serving`.
+OLD_KCAL = (
+    "kcal_per_serving 은 이제 받지 않습니다. 빼고, 재료(ingredients)를 보내 주세요. "
+    f"{HOW_TO_SEND_KCAL} 1인분 값은 서버가 계산합니다. {recipe_steps.OLD_SCHEMA}"
 )
 HOME_LISTS = ("cannot_eat", "dislikes", "tools")
 MOVED = "다른 사람이 먼저 고쳤습니다."
@@ -102,6 +105,10 @@ class Ingredient:
     name: str
     # 「300g」「1/4포기」 같은 글. 비어 있을 수 있다.
     amount: str = ""
+    # 적은 양 전체의 열량.
+    kcal: int | None = None
+    # 값 없음(null)을 보냈다. 둘 다 기본값이면 보내지 않은 것이다.
+    no_kcal: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,11 +118,10 @@ class AddRecipe:
     ingredients: Sequence[Ingredient] = ()
     # 줄마다 글이거나 `stock.steps.FIELDS` 칸의 객체.
     steps: Sequence[object] = ()
-    # AI 의 저장. 조리법의 필수 칸과 재료 대조를 보고, 칼로리를 빠뜨리면 거절한다.
+    # AI 의 저장. 조리법의 필수 칸과 재료 대조를 보고, 재료의 칼로리를 빠뜨리면 거절한다.
     by_ai: bool = False
-    kcal_per_serving: int | None = None
-    # 값 없음(null)을 보냈다. 둘 다 기본값이면 보내지 않은 것이다.
-    no_kcal: bool = False
+    # 옛 도구 설명의 `kcal_per_serving` 을 보냈다. 거절한다.
+    old_kcal_sent: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,8 +135,7 @@ class UpdateRecipe:
     ingredients: Sequence[Ingredient] | None = None
     steps: Sequence[object] | None = None
     by_ai: bool = False
-    kcal_per_serving: int | None = None
-    no_kcal: bool = False
+    old_kcal_sent: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,17 +367,39 @@ def _changed_diners(
     return [*diners[:index], values, *diners[index + 1 :]]
 
 
-def _ingredients(ingredients: Sequence[Ingredient], wrong: dict[str, str]) -> list[dict[str, str]]:
-    kept = [{"name": i.name.strip(), "amount": i.amount.strip()} for i in ingredients]
+def _ingredients(
+    ingredients: Sequence[Ingredient], wrong: dict[str, str]
+) -> list[dict[str, str | int]]:
+    """저장할 꼴. `kcal` 은 비면 적지 않는다 — 칸이 없던 때의 행과 같아, 바꾼 것 없는 저장이
+    묶음을 만들지 않는다."""
+    kept: list[dict[str, str | int]] = []
+    beyond: list[str] = []
+    for i in ingredients:
+        line: dict[str, str | int] = {"name": i.name.strip(), "amount": i.amount.strip()}
+        if i.kcal is not None:
+            line["kcal"] = i.kcal
+            if not MIN_KCAL <= i.kcal <= MAX_KCAL:
+                beyond.append(i.name.strip())
+        kept.append(line)
     if len(kept) > MAX_ITEMS:
         wrong["ingredients"] = f"재료는 {MAX_ITEMS}개까지입니다."
     elif not all(line["name"] for line in kept):
         wrong["ingredients"] = "재료 이름을 적거나 그 줄을 빼 주세요."
-    elif any(len(line["name"]) > MAX_NAME for line in kept):
+    elif any(len(str(line["name"])) > MAX_NAME for line in kept):
         wrong["ingredients"] = f"재료 이름은 {MAX_NAME}자까지입니다."
-    elif any(len(line["amount"]) > MAX_INGREDIENT_AMOUNT for line in kept):
+    elif any(len(str(line["amount"])) > MAX_INGREDIENT_AMOUNT for line in kept):
         wrong["ingredients"] = f"재료 양은 {MAX_INGREDIENT_AMOUNT}자까지입니다."
+    elif beyond:
+        wrong["ingredients"] = f"칼로리가 범위를 벗어난 재료: {_names(beyond)}. {KCAL_RANGE}"
     return kept
+
+
+def _names(names: Sequence[str]) -> str:
+    return ", ".join(f"「{name}」" for name in names)
+
+
+def _also(wrong: dict[str, str], key: str, reason: str) -> None:
+    wrong[key] = f"{wrong[key]} {reason}" if key in wrong else reason
 
 
 # ── 변경 하나 ────────────────────────────────────────────────────────────────
@@ -406,21 +433,17 @@ def _recipe_values(change: AddRecipe | UpdateRecipe, held: Recipe | None = None)
         values["name"] = _required(change.name, "name", "이름을", wrong)
     if change.servings is not None:
         values["servings"] = _number(change.servings, "servings", wrong)
-    if change.kcal_per_serving is not None:
-        if not MIN_KCAL <= change.kcal_per_serving <= MAX_KCAL:
-            wrong["kcal_per_serving"] = KCAL_RANGE
-        values["kcal_per_serving"] = change.kcal_per_serving
-    elif change.no_kcal:
-        values["kcal_per_serving"] = None
-    elif change.by_ai and (
-        isinstance(change, AddRecipe)
-        or change.servings is not None
-        or change.ingredients is not None
-    ):
-        # 양이 바뀌었을 수 있다. 저장된 값과 같은 것을 보내도 다시 묻는다.
-        wrong["kcal_per_serving"] = KCAL_MISSING
+    if change.old_kcal_sent:
+        wrong["kcal_per_serving"] = OLD_KCAL
     if change.ingredients is not None:
         values["ingredients"] = _ingredients(change.ingredients, wrong)
+        if change.by_ai and (
+            missing := [
+                i.name.strip() for i in change.ingredients if i.kcal is None and not i.no_kcal
+            ]
+        ):
+            reason = f"kcal 이 빠진 재료: {_names(missing)}. {HOW_TO_SEND_KCAL}"
+            _also(wrong, "ingredients", f"{reason} {recipe_steps.OLD_SCHEMA}")
     faults: list[recipe_steps.Fault] = []
     # 사람이 저장된 순서를 그대로 다시 보내면 지금 검사에 걸리는 옛 값도 그대로 둔다.
     unchanged = not change.by_ai and held is not None and change.steps == held.steps
@@ -436,7 +459,7 @@ def _recipe_values(change: AddRecipe | UpdateRecipe, held: Recipe | None = None)
             [line["name"] for line in lines], sent, steps_sent=change.steps is not None
         )
     for key, reason in recipe_steps.reasons(faults).items():
-        wrong[key] = f"{wrong[key]} {reason}" if key in wrong else reason
+        _also(wrong, key, reason)
     if wrong:
         raise Wrong(wrong)
     return values
@@ -500,10 +523,13 @@ def record_data(target: Target, row_id: str, values: Values) -> dict[str, object
     data = {
         "id": row_id,
         "version": values["version"],
-        # 칸이 생기기 전의 묶음에는 그 칸이 없다. 나중에 더한 칸은 빈 값으로 읽는다.
-        **dict.fromkeys(target.later),
         **{name: values[name] for name in target.fields if name in values},
     }
+    if target.key == RECIPE.key:
+        # 칸이 비었거나 생기기 전의 재료에는 `kcal` 이 없다.
+        data["ingredients"] = [{**line, "kcal": line.get("kcal")} for line in values["ingredients"]]
+        total = per_serving(values["ingredients"], values["servings"])
+        data["kcal_per_serving"], data["kcal_incomplete"] = total.kcal, total.incomplete
     if "diners" in data:
         data["diners"] = [read_diner(diner) for diner in data["diners"]]
     return data

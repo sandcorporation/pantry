@@ -1,0 +1,10 @@
+{# 재료 한 줄. `number` 가 0 이면 스크립트가 더할 줄의 틀이다. #}
+<div class="pt-ingr" data-row>
+  <input class="sc-input" name="ingredient_name" value="{{ line.name }}" aria-label="재료 이름" autocomplete="off"{% if drawer.ingredient_focus == 'name' and drawer.ingredient_line == number %} autofocus{% endif %}>
+  <input class="sc-input" name="ingredient_amount" value="{{ line.amount }}" aria-label="재료 양" autocomplete="off">
+  {# type="number" 는 숫자가 아닌 글을 빈 값으로 보내 저장된 값을 지운다. #}
+  <input class="sc-input" name="ingredient_kcal" value="{{ line.kcal }}" inputmode="numeric" autocomplete="off" aria-label="{% if line.name %}{{ line.name }}{% else %}재료{% endif %} 칼로리(kcal)"{% if line.error %} aria-invalid="true" aria-describedby="e-kcal-{{ number }}"{% endif %}{% if drawer.ingredient_focus == 'kcal' and drawer.ingredient_line == number %} autofocus{% endif %}>
+  <input type="hidden" name="ingredient_read" value="{{ line.read }}">
+  <button{% if number %} name="del_row" value="{{ number }}"{% else %} type="button"{% endif %} class="sc-icon-btn pt-touch" data-del-row aria-label="{% if line.name %}{{ line.name }} {% endif %}재료 빼기"{% if drawer.ingredient_focus == 'del' and drawer.ingredient_line == number %} autofocus{% endif %}>{% include "web/_icon.html" with name="close" size=18 %}</button>
+  {% if line.error %}<span class="sc-field-error" id="e-kcal-{{ number }}" role="alert">{{ line.error }}</span>{% endif %}
+</div>

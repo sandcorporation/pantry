@@ -15,8 +15,11 @@ urlpatterns = [
     path("recipes/", recipes.index, name="recipes"),
     path("recipes/<int:recipe_id>/", recipes.detail, name="recipe"),
     path("recipes/<int:recipe_id>/edit/", recipes.edit, name="edit-recipe"),
-    # 순서 칸을 가진 폼은 여기로 보낸다. 이전 이미지에는 없는 주소라 그쪽이 저장하지 않는다.
-    path("recipes/<int:recipe_id>/save/", recipes.edit, name="save-recipe"),
+    # 재료 줄에 칼로리가 있는 폼은 여기로 보낸다. 이전 이미지에는 없는 주소라 그쪽이 저장하지
+    # 않는다(저장하면 재료의 칼로리를 지운다).
+    path("recipes/<int:recipe_id>/save-lines/", recipes.edit, name="save-recipe"),
+    # 배포 전에 연 화면이 보내는 주소.
+    path("recipes/<int:recipe_id>/save/", recipes.edit, name="save-recipe-before"),
     path("recipes/<int:recipe_id>/delete/", recipes.delete, name="delete-recipe"),
     path("log/", log.cooked, name="log"),
     path("log/changes/", log.changes, name="log-changes"),

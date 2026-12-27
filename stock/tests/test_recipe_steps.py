@@ -225,14 +225,18 @@ def _held(owner: User) -> Recipe:
         return Recipe.objects.get()
 
 
+def _with_kcal(ingredients: list[dict[str, str]]) -> list[dict[str, str | None]]:
+    """레시피의 재료에는 `kcal` 을 보낸다. 순서의 「넣는 것」에는 없다."""
+    return [{"kcal": None, **line} for line in ingredients]
+
+
 def _add(ingredients: list[dict[str, str]], lines: Sequence[object]) -> dict[str, Any]:
     return {
         "op": "add",
         "target": "recipe",
         "name": "두부조림",
         "servings": 2,
-        "kcal_per_serving": None,
-        "ingredients": ingredients,
+        "ingredients": _with_kcal(ingredients),
         "steps": list(lines),
     }
 
@@ -244,8 +248,8 @@ def _update(owner: User, **fields: Any) -> dict[str, Any]:
         "target": "recipe",
         "id": str(held.pk),
         "version": held.version,
-        "kcal_per_serving": None,
         **fields,
+        **({"ingredients": _with_kcal(fields["ingredients"])} if "ingredients" in fields else {}),
     }
 
 

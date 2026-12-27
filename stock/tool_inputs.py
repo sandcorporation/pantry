@@ -20,23 +20,24 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
+from pydantic.config import JsonDict
+from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import ErrorDetails
 from sandcorp_kit.core.errors import InvalidArgs
 
 from stock import services
 from stock import steps as recipe_steps
-from stock.records import MAX_KCAL, MIN_KCAL
+from stock.kcal import MAX_KCAL, MIN_KCAL
 
 Place = Literal["냉장", "냉동", "실온", "안 정함"]
 ID = "get_pantry 가 준 줄의 id"
 RECIPE_ID = "get_pantry 의 recipes 에 있는 id"
 VERSION = "읽은 줄의 version. 그 뒤에 누가 고쳤으면 저장하지 않고 지금 값을 알려 준다"
 KCAL = (
-    "1인분 열량(kcal). 재료와 양으로 어림한다. "
-    f"{MIN_KCAL} 이상 {MAX_KCAL} 이하 정수. "
-    "레시피를 더할 때, 그리고 ingredients 나 servings 를 보내 고칠 때 꼭 보낸다. "
-    "null 은 어림할 수 없어 비워 둔다는 뜻이고, 고칠 때 null 을 보내면 저장된 값을 지운다. "
-    "이름이나 순서만 고칠 때 보내지 않으면 저장된 값이 남는다"
+    "적은 양 전체의 열량(kcal). 재료와 양으로 어림한다. 100g 기준이 아니다. "
+    "기름·설탕처럼 양에 따라 크게 달라지는 것도 빠뜨리지 않는다. "
+    f"{MIN_KCAL} 이상 {MAX_KCAL} 이하 정수. 어림할 수 없으면 null, "
+    "물·소금처럼 거의 없으면 0 을 적는다"
 )
 
 
@@ -146,6 +147,18 @@ class Expires(Strict):
 class Ingredient(Strict):
     name: str
     amount: str = Field(default="", description="「300g」「1/4포기」 같은 글")
+
+
+def _no_default(schema: JsonDict) -> None:
+    del schema["default"]
+
+
+class RecipeIngredient(Ingredient):
+    # 스키마에는 `kcal` 이 필수다. 빠진 것은 여기서 거르지 않는다 — 서비스가 빠진 재료의 이름을
+    # 다른 틀린 곳과 함께 말한다.
+    model_config = ConfigDict(json_schema_extra={"required": ["name", "kcal"]})
+
+    kcal: int | None = Field(default=None, description=KCAL, json_schema_extra=_no_default)
 
 
 class StepInput(Strict):
@@ -347,8 +360,9 @@ class RecipeAdd(Strict):
     target: Literal["recipe"]
     name: str
     servings: int = Field(description="인분")
-    kcal_per_serving: int | None = Field(default=None, description=KCAL)
-    ingredients: list[Ingredient] = Field(default_factory=list)
+    # 옛 도구 설명의 칸. 스키마에는 없고, 보내면 서비스가 까닭을 말하며 거절한다.
+    kcal_per_serving: SkipJsonSchema[object] = None
+    ingredients: list[RecipeIngredient] = Field(default_factory=list)
     steps: list[StepSent] = Field(default_factory=list, description="순서대로 한 줄씩")
 
 
@@ -361,8 +375,8 @@ class RecipeUpdate(Strict):
     version: int = Field(description="get_recipe 가 준 version")
     name: str | None = None
     servings: int | None = None
-    kcal_per_serving: int | None = Field(default=None, description=KCAL)
-    ingredients: list[Ingredient] | None = None
+    kcal_per_serving: SkipJsonSchema[object] = None
+    ingredients: list[RecipeIngredient] | None = None
     steps: list[StepSent] | None = None
 
 
@@ -494,13 +508,17 @@ def _maybe_place(place: str | None) -> str | None:
     return None if place is None else _place(place)
 
 
-def _ingredients(lines: list[Ingredient]) -> list[services.Ingredient]:
-    return [services.Ingredient(line.name, line.amount) for line in lines]
-
-
-def _no_kcal(change: RecipeAdd | RecipeUpdate) -> bool:
-    """`null` 을 보냈다. 안 보낸 것과 다르다."""
-    return change.kcal_per_serving is None and "kcal_per_serving" in change.model_fields_set
+def _ingredients(lines: list[RecipeIngredient]) -> list[services.Ingredient]:
+    return [
+        services.Ingredient(
+            line.name,
+            line.amount,
+            line.kcal,
+            # `null` 을 보냈다. 안 보낸 것과 다르다.
+            no_kcal=line.kcal is None and "kcal" in line.model_fields_set,
+        )
+        for line in lines
+    ]
 
 
 def to_change(change: ChangeInput) -> services.AnyChange:
@@ -588,8 +606,7 @@ def to_change(change: ChangeInput) -> services.AnyChange:
                 _ingredients(change.ingredients),
                 change.steps,
                 by_ai=True,
-                kcal_per_serving=change.kcal_per_serving,
-                no_kcal=_no_kcal(change),
+                old_kcal_sent="kcal_per_serving" in change.model_fields_set,
             )
         case RecipeUpdate():
             lines = change.ingredients
@@ -601,8 +618,7 @@ def to_change(change: ChangeInput) -> services.AnyChange:
                 None if lines is None else _ingredients(lines),
                 change.steps,
                 by_ai=True,
-                kcal_per_serving=change.kcal_per_serving,
-                no_kcal=_no_kcal(change),
+                old_kcal_sent="kcal_per_serving" in change.model_fields_set,
             )
         case RecipeRemove():
             return services.RemoveRecipe(change.id, change.version)

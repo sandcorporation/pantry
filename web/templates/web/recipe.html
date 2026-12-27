@@ -22,7 +22,7 @@
   <div class="pt-pair">
     <section>
       <div class="sc-section-head"><h2 class="pt-h2">재료</h2></div>
-      <ul class="sc-list">{% for line in recipe.ingredients %}<li class="pt-ingredient"><span>{{ line.name }}</span><span>{{ line.amount }}</span></li>{% endfor %}</ul>
+      <ul class="sc-list pt-ingredients">{% for line in recipe.ingredients %}<li class="pt-ingredient"><span>{{ line.name }}</span><span>{{ line.amount }}</span><span>{% if line.kcal is not None %}{{ line.kcal }}kcal{% endif %}</span></li>{% endfor %}</ul>
     </section>
     <section>
       <div class="sc-section-head"><h2 class="pt-h2">순서</h2></div>

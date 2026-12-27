@@ -67,7 +67,9 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
     stock=재고, recent=최근 3일에 들어온 줄(다 쓴 것 포함. 산 것을 저장하기 전에 이름이
     조금 다른 겹침을 여기서 맞춘다), shopping=장보기 목록, home=집 정보(인원·모두의 못 먹는 것과
     싫어하는 것·사람별 diners·조리 도구), cooked=최근 30일 해 먹은 것,
-    recipes=저장한 레시피의 이름과 1인분 열량(kcal_per_serving, 없으면 null).
+    recipes=저장한 레시피의 이름과 서버가 계산한 1인분 열량. kcal_per_serving 은 재료 kcal 의 합을
+    인분으로 나눈 값(반올림)이고 재료가 없거나 모두 비었으면 null 이다. kcal_incomplete 가 true 면
+    빈 재료가 섞여 아는 것만 더한 값이라 실제는 그 이상이다(kcal_per_serving 이 null 이면 false).
     diners 의 사람마다 `can_eat`(먹어도 되는 것)이 늘 있고, 그 사람의 cannot_eat 보다 먼저다.
     `today` 는 한국 날짜다."""
     args.checked()
@@ -84,7 +86,12 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
         "shopping": [services.shopping_row(line) for line in services.list_shopping(who)],
         "cooked": [records.row_of(COOK, row) for row in cooked],
         "recipes": [
-            {"id": str(row.pk), "name": row.name, "kcal_per_serving": row.kcal_per_serving}
+            {
+                "id": str(row.pk),
+                "name": row.name,
+                "kcal_per_serving": row.kcal.kcal,
+                "kcal_incomplete": row.kcal.incomplete,
+            }
             for row in records.list_recipes(who)
         ],
     }
@@ -92,7 +99,12 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
 
 @tool(name="get_recipe", scope="pantry.read", args=GetRecipeArgs, read_only=True)
 def get_recipe(context: ToolContext, args: GetRecipeArgs) -> dict[str, object]:
-    """저장한 레시피 하나(인분·1인분 칼로리·재료·순서)를 읽는다."""
+    """저장한 레시피 하나(인분·1인분 칼로리·재료·순서)를 읽는다.
+
+    ingredients 의 kcal 은 적은 양 전체의 열량이고 비었으면 null 이다. kcal_per_serving 은 서버가
+    재료 kcal 의 합을 인분으로 나눠 계산한 값(반올림)이고 재료가 없거나 모두 비었으면 null 이다.
+    kcal_incomplete 가 true 면 빈 재료가 섞여 아는 것만 더한 값이라 실제는 그 이상이다
+    (kcal_per_serving 이 null 이면 false)."""
     args.checked()
     number = int(args.id) if args.id.isascii() and args.id.isdigit() and len(args.id) < 20 else 0
     try:

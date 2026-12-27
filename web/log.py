@@ -19,6 +19,7 @@ from sandcorp_kit.perm.check import current_principal
 from stock import history, records
 from stock.batches import COOK, HOME, RECIPE, SHOPPING, STOCK, RowChange
 from stock.history import Entry
+from stock.kcal import PerServing
 from stock.models import Amount, amount_text
 from stock.services import UNSET_PLACE
 
@@ -101,8 +102,33 @@ def _added(target: str, after: Row, undo: bool) -> list[str]:
     return [word for word in words if word]
 
 
-def _kcal(kcal: int | None) -> str:
-    return "칼로리 없음" if kcal is None else f"1인분 약 {kcal}kcal"
+def _kcal(recipe: Row) -> str:
+    said = PerServing(recipe["kcal_per_serving"], recipe["kcal_incomplete"]).said
+    return f"1인분 {said}" if said else "칼로리 없음"
+
+
+def _line_kcal(kcal: int | None) -> str:
+    return "칼로리 없음" if kcal is None else f"{kcal}kcal"
+
+
+def _kcal_parts(before: list[Row], after: list[Row]) -> list[Part]:
+    """이름이 같은 재료의 칼로리 전후. 같은 이름이 여럿이면 그대로인 줄을 빼고 차례로 짝짓는다."""
+    old, new = list(before), []
+    for line in after:
+        if line in old:
+            old.remove(line)
+        else:
+            new.append(line)
+    parts: list[Part] = []
+    for line in new:
+        name = line["name"]
+        was = next((held for held in old if held["name"] == name), None)
+        if was is None:
+            continue
+        old.remove(was)
+        if was["kcal"] != line["kcal"]:
+            parts.append((f"{name} {_line_kcal(was['kcal'])}", _line_kcal(line["kcal"])))
+    return parts
 
 
 def _edited(target: str, before: Row, after: Row) -> list[Part]:
@@ -111,9 +137,10 @@ def _edited(target: str, before: Row, after: Row) -> list[Part]:
     if target == RECIPE.key:
         pairs.append((before["name"], after["name"]))
         pairs.append((f"{before['servings']}인분", f"{after['servings']}인분"))
-        pairs.append((_kcal(before["kcal_per_serving"]), _kcal(after["kcal_per_serving"])))
+        pairs.append((_kcal(before), _kcal(after)))
         if before["ingredients"] != after["ingredients"]:
             parts.append((None, "재료 고침"))
+            parts += _kcal_parts(before["ingredients"], after["ingredients"])
         if before["steps"] != after["steps"]:
             parts.append((None, "순서 고침"))
     elif target == COOK.key:
@@ -135,7 +162,9 @@ def _edited(target: str, before: Row, after: Row) -> list[Part]:
             pairs.append((_keep(before["keep_days"]), _keep(after["keep_days"])))
             if before["food"] != after["food"]:
                 parts.append((None, "식재료로 바꿈" if after["food"] else "식재료 아님"))
-    return [pair for pair in pairs if pair[0] != pair[1]] + parts
+    said = [pair for pair in pairs if pair[0] != pair[1]] + parts
+    # 이제 안 쓰는 칸만 고친 옛 레시피 묶음에는 보일 전후가 없다.
+    return said or ([(None, "고침")] if target == RECIPE.key else said)
 
 
 def _joined(values: list[str]) -> str:
