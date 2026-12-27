@@ -4,6 +4,7 @@ from typing import Any
 
 from django import forms
 
+from stock.records import KCAL_RANGE, MAX_KCAL, MIN_KCAL
 from stock.services import MAX_NAME, MAX_REQUEST_KEY, MAX_UNIT
 
 COUNT_MISSING = "개수를 적어 주세요."
@@ -38,6 +39,12 @@ class RecipeForm(forms.Form):
     name = forms.CharField(required=False)
     servings = forms.IntegerField(
         error_messages={"required": "1 이상 적어 주세요.", "invalid": "1 이상 적어 주세요."}
+    )
+    kcal_per_serving = forms.IntegerField(
+        required=False,
+        min_value=MIN_KCAL,
+        max_value=MAX_KCAL,
+        error_messages=dict.fromkeys(("invalid", "min_value", "max_value"), KCAL_RANGE),
     )
     version = forms.IntegerField(required=False)
     request_key = forms.CharField(required=False, max_length=MAX_REQUEST_KEY)

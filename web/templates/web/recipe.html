@@ -9,7 +9,7 @@
   <header class="sc-page-head">
     <div>
       <h1 class="sc-page-head-title">{{ recipe.name }}</h1>
-      <p class="sc-page-head-sub">{{ recipe.servings }}인분</p>
+      <p class="sc-page-head-sub">{% include "web/_servings.html" %}</p>
     </div>
     <div class="sc-page-head-actions">
       <form method="post" action="{% url 'delete-recipe' recipe.pk %}">

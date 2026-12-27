@@ -17,6 +17,8 @@ MAX_ITEMS = 50
 MAX_TEXT = 500
 MAX_UNTIL = 200
 HEATS = ("약불", "중약불", "중불", "중강불", "강불")
+# 거절 문장의 끝. 이미 열린 대화의 AI 는 새 칸을 모른다.
+OLD_SCHEMA = "도구 설명이 옛것이면 새 대화에서 다시 저장해 주세요."
 CELSIUS = (30, 300)
 WATTS = (100, 3000)
 SECONDS = (1, 7 * 24 * 60 * 60)
@@ -373,7 +375,7 @@ def _refused_text(numbers: Sequence[int]) -> Fault:
         "steps",
         f"순서를 글로 보낼 수 없습니다(글로 보낸 순서: {listed}번째). 순서마다 객체로 보내 주세요. "
         f"{required_fields()} 불(heat)은 {'·'.join(HEATS)}, 시간(seconds)은 초입니다. "
-        "도구 설명이 옛것이면 새 대화에서 다시 저장해 주세요.",
+        f"{OLD_SCHEMA}",
     )
 
 

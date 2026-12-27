@@ -101,12 +101,17 @@ def _added(target: str, after: Row, undo: bool) -> list[str]:
     return [word for word in words if word]
 
 
+def _kcal(kcal: int | None) -> str:
+    return "칼로리 없음" if kcal is None else f"1인분 약 {kcal}kcal"
+
+
 def _edited(target: str, before: Row, after: Row) -> list[Part]:
     pairs: list[tuple[str, str]] = []
     parts: list[Part] = []
     if target == RECIPE.key:
         pairs.append((before["name"], after["name"]))
         pairs.append((f"{before['servings']}인분", f"{after['servings']}인분"))
+        pairs.append((_kcal(before["kcal_per_serving"]), _kcal(after["kcal_per_serving"])))
         if before["ingredients"] != after["ingredients"]:
             parts.append((None, "재료 고침"))
         if before["steps"] != after["steps"]:

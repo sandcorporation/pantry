@@ -19,6 +19,12 @@
     </div>
     {% include "web/_field_error.html" with errors=form.servings.errors id="servings" %}
   </div>
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-kcal">1인분 칼로리</label>
+    {# type="number" 는 숫자가 아닌 글을 빈 값으로 보내 저장된 값을 지운다. #}
+    <input class="sc-input" id="f-kcal" name="kcal_per_serving" inputmode="numeric" autocomplete="off" value="{{ form.kcal_per_serving.value|default_if_none:'' }}"{% if form.kcal_per_serving.errors %} aria-invalid="true" aria-describedby="e-kcal"{% endif %}{% if bad == 'kcal_per_serving' %} autofocus{% endif %}>
+    {% include "web/_field_error.html" with errors=form.kcal_per_serving.errors id="kcal" %}
+  </div>
   <div class="sc-field" role="group" aria-labelledby="ing-l">
     <span class="sc-field-label" id="ing-l">재료</span>
     <div class="pt-ingrs" id="ingrs" data-rows>

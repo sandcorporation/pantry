@@ -25,11 +25,19 @@ from sandcorp_kit.core.errors import InvalidArgs
 
 from stock import services
 from stock import steps as recipe_steps
+from stock.records import MAX_KCAL, MIN_KCAL
 
 Place = Literal["냉장", "냉동", "실온", "안 정함"]
 ID = "get_pantry 가 준 줄의 id"
 RECIPE_ID = "get_pantry 의 recipes 에 있는 id"
 VERSION = "읽은 줄의 version. 그 뒤에 누가 고쳤으면 저장하지 않고 지금 값을 알려 준다"
+KCAL = (
+    "1인분 열량(kcal). 재료와 양으로 어림한다. "
+    f"{MIN_KCAL} 이상 {MAX_KCAL} 이하 정수. "
+    "레시피를 더할 때, 그리고 ingredients 나 servings 를 보내 고칠 때 꼭 보낸다. "
+    "null 은 어림할 수 없어 비워 둔다는 뜻이고, 고칠 때 null 을 보내면 저장된 값을 지운다. "
+    "이름이나 순서만 고칠 때 보내지 않으면 저장된 값이 남는다"
+)
 
 
 # ── 거절 까닭 ────────────────────────────────────────────────────────────────
@@ -339,6 +347,7 @@ class RecipeAdd(Strict):
     target: Literal["recipe"]
     name: str
     servings: int = Field(description="인분")
+    kcal_per_serving: int | None = Field(default=None, description=KCAL)
     ingredients: list[Ingredient] = Field(default_factory=list)
     steps: list[StepSent] = Field(default_factory=list, description="순서대로 한 줄씩")
 
@@ -352,6 +361,7 @@ class RecipeUpdate(Strict):
     version: int = Field(description="get_recipe 가 준 version")
     name: str | None = None
     servings: int | None = None
+    kcal_per_serving: int | None = Field(default=None, description=KCAL)
     ingredients: list[Ingredient] | None = None
     steps: list[StepSent] | None = None
 
@@ -488,6 +498,11 @@ def _ingredients(lines: list[Ingredient]) -> list[services.Ingredient]:
     return [services.Ingredient(line.name, line.amount) for line in lines]
 
 
+def _no_kcal(change: RecipeAdd | RecipeUpdate) -> bool:
+    """`null` 을 보냈다. 안 보낸 것과 다르다."""
+    return change.kcal_per_serving is None and "kcal_per_serving" in change.model_fields_set
+
+
 def to_change(change: ChangeInput) -> services.AnyChange:
     match change:
         case StockAdd():
@@ -573,6 +588,8 @@ def to_change(change: ChangeInput) -> services.AnyChange:
                 _ingredients(change.ingredients),
                 change.steps,
                 by_ai=True,
+                kcal_per_serving=change.kcal_per_serving,
+                no_kcal=_no_kcal(change),
             )
         case RecipeUpdate():
             lines = change.ingredients
@@ -584,6 +601,8 @@ def to_change(change: ChangeInput) -> services.AnyChange:
                 None if lines is None else _ingredients(lines),
                 change.steps,
                 by_ai=True,
+                kcal_per_serving=change.kcal_per_serving,
+                no_kcal=_no_kcal(change),
             )
         case RecipeRemove():
             return services.RemoveRecipe(change.id, change.version)

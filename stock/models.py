@@ -173,6 +173,8 @@ class CookLog(TenantScoped):
 class Recipe(TenantScoped):
     name = models.CharField(max_length=50)
     servings = models.PositiveSmallIntegerField()
+    # 1인분 열량. 이 칸을 모르는 이전 이미지가 행을 더해도 실패하지 않게 빈 값을 받는다.
+    kcal_per_serving = models.PositiveSmallIntegerField(null=True, blank=True)
     # 차례가 있는 목록. 재료는 {"name", "amount"}, 순서는 글이거나 칸 객체(`stock/steps.py`).
     ingredients = models.JSONField(default=list, blank=True)
     steps = models.JSONField(default=list, blank=True)

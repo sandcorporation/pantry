@@ -231,6 +231,7 @@ def _add(ingredients: list[dict[str, str]], lines: Sequence[object]) -> dict[str
         "target": "recipe",
         "name": "두부조림",
         "servings": 2,
+        "kcal_per_serving": None,
         "ingredients": ingredients,
         "steps": list(lines),
     }
@@ -243,6 +244,7 @@ def _update(owner: User, **fields: Any) -> dict[str, Any]:
         "target": "recipe",
         "id": str(held.pk),
         "version": held.version,
+        "kcal_per_serving": None,
         **fields,
     }
 
@@ -410,7 +412,7 @@ def test_the_tool_and_the_server_say_how_to_write_a_recipe(token: str) -> None:
     until = found["properties"]["until"]["description"]
     assert "눈이나 소리" in until and "덜 익으면 위험한" in until
     said = " ".join(settings.SANDCORP_KIT["MCP"]["INSTRUCTIONS"].split())
-    for words in ("조리 도구", "어림이라고 알리고", "바로잡아 주면 레시피를 고친다"):
+    for words in ("조리 도구", "어림이라고 알리고", "바로잡아 주면 그 값으로 레시피를 고친다"):
         assert words in said
 
 
