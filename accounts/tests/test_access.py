@@ -77,7 +77,8 @@ def test_the_next_save_with_the_same_token_follows_the_permission(idp: Idp, owne
     result(call(token, "apply_changes", add_args("두부")))
 
     _change(owner, family, Access.READ)
-    assert call(token, "apply_changes", add_args("계란")).status_code == 403
+    refused = call(token, "apply_changes", add_args("계란"))
+    assert refused.json()["result"]["isError"], refused.content
     assert _batches() == 1
 
     _change(owner, family, Access.EDIT)

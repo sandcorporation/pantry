@@ -16,7 +16,7 @@ from sandcorp_kit.mcp.registry import Tool, all_tools
 
 from accounts.homes import create_home
 from config.tests.support import ALL_SCOPES, Idp, at_home, call
-from stock import records, services
+from stock import access, records, services
 
 SUB = "subject-raw-7f3a9c"
 NO_HOME_SUB = "subject-raw-51d2be"
@@ -99,7 +99,9 @@ def test_audit_of_every_tool_keeps_no_values(
     owner = idp.login(web, SUB, EMAIL)
     create_home(owner, "우리 집", 2)
     _write_avoid_foods(owner)
-    without_scope = " ".join(s for s in ALL_SCOPES.split() if s != tool.scope)
+    # 로그인 서버는 `pantry.diners` 를 내지 않는다 — 토큰의 `pantry.write` 가 함께 뜻한다.
+    issued = "pantry.write" if tool.scope == access.DINERS else tool.scope
+    without_scope = " ".join(s for s in ALL_SCOPES.split() if s != issued)
     valid, wrong = _arguments(tool)
 
     accepted = call(idp.token(SUB), tool.name, valid)
