@@ -209,8 +209,8 @@ textarea.sc-input { resize: vertical; line-height: 1.55; }
 .pt-copy .sc-btn { flex-shrink: 0; }
 .pt-copy .sc-btn[hidden] { display: none; }
 .pt-fresh { display: grid; gap: var(--space-3); border-top: 0; }
-.sc-list > li.pt-member { align-items: center; flex-wrap: nowrap; }
-.pt-member > div { min-width: 0; overflow-wrap: anywhere; }
+.sc-list > li.pt-member { align-items: center; flex-wrap: wrap; }
+.pt-member > div { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .pt-member > .sc-btn { flex-shrink: 0; }
 .pt-wrap, .pt-clash dt, .pt-clash dd { overflow-wrap: anywhere; }
 .pt-clash dd { white-space: pre-line; }
