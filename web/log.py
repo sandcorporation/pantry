@@ -16,7 +16,7 @@ from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.context import current_tenant, current_tenant_or_none
 from sandcorp_kit.perm.check import current_principal
 
-from stock import history, records
+from stock import access, history, records
 from stock.batches import COOK, HOME, RECIPE, SHOPPING, STOCK, RowChange
 from stock.history import Entry
 from stock.kcal import PerServing
@@ -295,6 +295,11 @@ class Item:
     @property
     def hidden(self) -> tuple[Line, ...]:
         return self.lines[SHOWN:]
+
+    @property
+    def blocked(self) -> str:
+        """되돌릴 수 없는 까닭. 권한 때문인 것은 묶음마다 되풀이하지 않는다."""
+        return "" if self.entry.reason == access.NO_UNDO else self.entry.reason
 
     @property
     def who(self) -> str:

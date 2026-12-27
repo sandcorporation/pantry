@@ -95,6 +95,10 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .pt-check input:focus-visible { outline: none; }
 .pt-check:has(input:checked) b { color: var(--color-muted); font-weight: 400; text-decoration: line-through; }
 .pt-check:has(input:checked) .pt-row-name span { color: var(--color-muted); }
+/* 읽기만: 누르지 않는 줄, 담은 줄의 꾸밈. */
+div.pt-row:hover { background: none; }
+.pt-got .pt-row-name b { color: var(--color-muted); font-weight: 400; text-decoration: line-through; }
+.pt-got .pt-row-name span { color: var(--color-muted); }
 .pt-quick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
 .pt-quick .pt-tick, .pt-quick .sc-field-error { grid-column: 1 / -1; }
 .pt-tick { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; justify-self: start; cursor: pointer; }
@@ -195,14 +199,18 @@ textarea.sc-input { resize: vertical; line-height: 1.55; }
 .pt-halves > * { min-width: 0; align-content: start; }
 .pt-stack { display: grid; gap: var(--space-6); }
 .pt-house-empty { padding-top: var(--space-3); }
+.pt-access { display: flex; align-items: center; gap: var(--space-2); flex-basis: 100%; }
+.pt-access .sc-select { flex: 1; min-width: 0; min-height: 2.75rem; }
+.pt-access label { color: var(--color-muted); }
+.sc-section-head + .pt-access { padding: var(--space-3) 0; }
 .pt-house-text { padding: var(--space-3) 0; }
 .pt-copy { display: flex; gap: var(--space-2); }
 .pt-copy .sc-input { min-width: 0; flex: 1; font-family: var(--font-mono); font-size: 0.8125rem; text-overflow: ellipsis; }
 .pt-copy .sc-btn { flex-shrink: 0; }
 .pt-copy .sc-btn[hidden] { display: none; }
 .pt-fresh { display: grid; gap: var(--space-3); border-top: 0; }
-.sc-list > li.pt-member { align-items: center; flex-wrap: nowrap; }
-.pt-member > div { min-width: 0; overflow-wrap: anywhere; }
+.sc-list > li.pt-member { align-items: center; flex-wrap: wrap; row-gap: var(--space-3); }
+.pt-member > div { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .pt-member > .sc-btn { flex-shrink: 0; }
 .pt-wrap, .pt-clash dt, .pt-clash dd { overflow-wrap: anywhere; }
 .pt-clash dd { white-space: pre-line; }

@@ -22,7 +22,7 @@ from sandcorp_kit.perm.invites import lock_user
 from sandcorp_kit.perm.models import Invite
 from sandcorp_kit.perm.roles import assign_role, role_keys, unassign_role
 
-from accounts.homes import OWNER, active_membership, lock_home
+from accounts.homes import OWNER, Access, active_membership, lock_home
 from accounts.models import Departed
 
 # 가입한 때의 기록이 없는 사람은 맨 뒤.
@@ -115,10 +115,18 @@ def others_in(membership: Membership) -> list[Membership]:
 
 
 def make_owner(membership: Membership) -> None:
-    """가족을 집주인으로. 그 집의 문맥 안에서 부른다."""
+    """구성원을 집주인으로. 그 집의 문맥 안에서 부른다."""
     principal = system_principal(membership.tenant_id)
     assign_role(principal, membership.pk, OWNER)
-    unassign_role(principal, membership.pk, "family")
+    for access in Access:
+        unassign_role(principal, membership.pk, access)
+
+
+def let_edit(membership: Membership) -> None:
+    """집주인이 아닌 구성원을 「고치기까지」로. 그 집의 문맥 안에서 부른다."""
+    principal = system_principal(membership.tenant_id)
+    assign_role(principal, membership.pk, Access.EDIT)
+    unassign_role(principal, membership.pk, Access.READ)
 
 
 def hand_over(family: list[Membership]) -> None:

@@ -11,7 +11,7 @@
   </div>
   <ul class="pt-diff">{% for line in item.shown %}{% include "web/_diff_line.html" %}{% endfor %}</ul>
   {% if item.hidden %}<details class="pt-more"><summary>{{ item.hidden|length }}개 더</summary><ul class="pt-diff">{% for line in item.hidden %}{% include "web/_diff_line.html" %}{% endfor %}</ul></details>{% endif %}
-  {% if item.entry.reason %}
-    <p class="pt-block">{{ item.entry.reason }}{% if item.first %} 먼저 되돌릴 것: <a href="#batch-{{ item.first.entry.id }}">{{ item.first.day }} {{ item.first.time }} {{ item.first.title }}</a>{% if item.others %} 외 {{ item.others }}개{% endif %}{% endif %}</p>
+  {% if item.blocked %}
+    <p class="pt-block">{{ item.blocked }}{% if item.first %} 먼저 되돌릴 것: <a href="#batch-{{ item.first.entry.id }}">{{ item.first.day }} {{ item.first.time }} {{ item.first.title }}</a>{% if item.others %} 외 {{ item.others }}개{% endif %}{% endif %}</p>
   {% endif %}
 </li>

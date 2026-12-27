@@ -6,13 +6,13 @@
     <h1 class="sc-page-head-title">재고</h1>
     <p class="sc-page-head-sub">{{ home.name }}{% if total %} · {{ total }}가지{% endif %}</p>
   </div>
-  {% if total %}<div class="sc-page-head-actions"><a class="sc-btn sc-btn--sm" id="add-stock" href="{% url 'add' %}"{% if notice.focus == 'add-stock' %} autofocus{% endif %}>더하기</a></div>{% endif %}
+  {% if total and can_edit %}<div class="sc-page-head-actions"><a class="sc-btn sc-btn--sm" id="add-stock" href="{% url 'add' %}"{% if notice.focus == 'add-stock' %} autofocus{% endif %}>더하기</a></div>{% endif %}
 </header>
 {% if not total %}
   <div class="pt-empty">
     <p>아직 식재료가 없습니다</p>
     <div class="pt-actions">
-      <a class="sc-btn" id="add-stock" href="{% url 'add' %}"{% if notice.focus == 'add-stock' %} autofocus{% endif %}>더하기</a>
+      {% if can_edit %}<a class="sc-btn" id="add-stock" href="{% url 'add' %}"{% if notice.focus == 'add-stock' %} autofocus{% endif %}>더하기</a>{% endif %}
       {% for item in nav_items %}{% if item.key == 'house' %}<a class="sc-btn sc-btn--secondary" href="{% url item.url_name %}#ai">AI 연결</a>{% endif %}{% endfor %}
     </div>
   </div>
@@ -30,12 +30,12 @@
       <ul class="sc-list">
         {% for row in shelf.rows %}
           <li class="pt-li" data-name="{{ row.item.name }}">
-            <a class="pt-row{% if row.item.amount == 'none' %} pt-row--out{% endif %}" id="{{ row.anchor }}" href="{% url 'edit-stock' row.item.pk %}"{% if notice.focus == row.anchor %} autofocus{% endif %}>
+            {% if can_edit %}<a class="pt-row{% if row.item.amount == 'none' %} pt-row--out{% endif %}" id="{{ row.anchor }}" href="{% url 'edit-stock' row.item.pk %}"{% if notice.focus == row.anchor %} autofocus{% endif %}>{% else %}<div class="pt-row{% if row.item.amount == 'none' %} pt-row--out{% endif %}" id="{{ row.anchor }}">{% endif %}
               <span class="pt-row-name"><b>{{ row.item.name }}</b> <span>{{ row.item.amount_text }}</span>{% if shelf.show_place %} <span class="pt-row-place">{{ row.place }}</span>{% endif %}</span>
               {% if row.flag %}<span class="sc-badge sc-badge--{{ row.tone }}">{{ row.flag }}</span>{% endif %}
               <span class="pt-date">{% if row.due %}{% if row.item.expires_estimated %}<small>예상</small> {% endif %}{{ row.due }}{% else %}<span class="sc-visually-hidden">기한 안 정함</span>{% endif %}</span>
-              <span class="sc-visually-hidden">고치기</span>
-            </a>
+              {% if can_edit %}<span class="sc-visually-hidden">고치기</span>{% endif %}
+            {% if can_edit %}</a>{% else %}</div>{% endif %}
           </li>
         {% endfor %}
       </ul>

@@ -1,0 +1,7 @@
+{% extends "web/base.html" %}
+{% block title %}{{ section.label }} · Pantry{% endblock %}
+{% block main %}
+<header class="sc-page-head"><div><h1 class="sc-page-head-title">{{ section.label }}</h1></div></header>
+<div class="sc-alert sc-alert--error pt-read" role="alert">{{ refusal }}</div>
+<a class="sc-btn sc-btn--secondary pt-start" href="{% url section.url_name %}">{{ section.label }} 화면으로</a>
+{% endblock %}

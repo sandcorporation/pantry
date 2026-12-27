@@ -50,6 +50,8 @@ MIDDLEWARE = [
     "sandcorp_kit.perm.effective.ScopeMiddleware",
     # 감사 기록의 행위자에 인증 서버의 `sub` 원문이 남지 않게 한다 — 주체가 다 만들어진 뒤.
     "accounts.middleware.OpaqueSubjectMiddleware",
+    # 권한 거절의 화면. 맨 뒤라 키트의 오류 답보다 먼저 받는다.
+    "web.refusal.RefusalMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -63,6 +65,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "web.nav.context",
                 "web.notices.context",
+                "web.refusal.context",
             ]
         },
     }
@@ -127,6 +130,8 @@ def trusted_issuer(iss: str, jwks_uri: str, audience: str) -> dict[str, Any]:
         # 로그인 서버는 액세스 토큰 헤더에 `JWT` 를 넣는다. `at+jwt` 는 RFC 9068 의 값이다.
         "typ": ["at+jwt", "JWT"],
         "scopes_supported": SCOPES,
+        # 로그인 서버는 `pantry.diners` 를 모른다 — 쓰기 토큰이 사람별 권한을 함께 갖는다.
+        "scope_map": {"pantry.write": ["pantry.write", "pantry.diners"]},
     }
 
 
@@ -141,7 +146,12 @@ SANDCORP_KIT: dict[str, Any] = {
     "PERM": {
         "ROLES": {
             "owner": {"name": "집주인"},
-            "family": {"name": "가족", "scopes": ["pantry.read", "pantry.write"]},
+            # 「고치기까지」와 「읽기만」. `pantry.diners` 는 집 정보의 사람별만 고치는 권한이다.
+            "family": {
+                "name": "가족",
+                "scopes": ["pantry.read", "pantry.write", "pantry.diners"],
+            },
+            "reader": {"name": "읽기만", "scopes": ["pantry.read", "pantry.diners"]},
         },
         # 지금 다른 집에 속한 사람은 초대를 받지 못한다.
         "INVITE_CHECK": "accounts.invites.refuse_other_home",
@@ -182,6 +192,10 @@ SANDCORP_KIT: dict[str, Any] = {
             "양에 따라 크게 달라지는 것도 빠뜨리지 않는다. 1인분 값은 서버가 계산한다. "
             "칼로리와, 출처 없이 정한 시간·불·온도는 저장한 뒤 어림이라고 알리고, 사람이 "
             "바로잡아 주면 그 값으로 레시피를 고친다(칼로리는 그 재료의 kcal 을 고친다). "
+            "권한이 「읽기만」인 사람(get_pantry 의 access.permission)이 재고·장보기·레시피·"
+            "해 먹은 기록·집 정보를 고쳐 달라고 하면 저장하지 못했다고 말하고, 집주인이 Pantry "
+            "웹의 집 화면에서 권한을 바꿀 수 있다고 알린다. 사람별(home 의 diners)은 「읽기만」도 "
+            "update_home 으로 고친다. "
             "도구가 하나도 없으면 Pantry 웹에서 집을 먼저 만들라고 알린다."
         ),
         "ALLOWED_ORIGINS": env.items("MCP_ALLOWED_ORIGINS"),

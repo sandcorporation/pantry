@@ -120,6 +120,39 @@ def test_two_accounts_in_one_home_become_one_with_the_higher_role(idp: Idp, owne
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("old", "new", "left"),
+    [
+        ("family", "reader", "family"),
+        ("reader", "family", "family"),
+        ("reader", "reader", "reader"),
+        ("owner", "reader", "owner"),
+        ("reader", "owner", "owner"),
+    ],
+)
+def test_two_accounts_in_one_home_keep_the_wider_access(
+    idp: Idp, old: str, new: str, left: str
+) -> None:
+    first = "old" if old == "owner" else "new" if new == "owner" else "owner"
+    owner, _ = open_home(idp, first, "우리 집")
+    for sub, role in (("old", old), ("new", new)):
+        if role == "owner":
+            continue
+        invite_in(idp, owner, sub)
+        user = _user(sub)
+        assert user is not None
+        membership = Membership.objects.get(user=user)
+        with at_home(owner) as principal:
+            homes.set_access(principal, membership.pk, role)
+
+    assert _merge() == 204
+
+    # `_homes` 는 한 사람에게 역할이 둘이면 실패한다.
+    held = _homes()["우리 집"]
+    assert held == {"new": left} | ({} if first != "owner" else {"owner": "owner"})
+
+
+@pytest.mark.django_db
 def test_an_owner_of_another_home_hands_it_to_the_family(idp: Idp) -> None:
     old, _ = open_home(idp, "old", "옛 집")
     invite_in(idp, old, "family")

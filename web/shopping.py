@@ -22,9 +22,11 @@ from sandcorp_kit.core.models import Tenant
 from sandcorp_kit.perm.check import current_principal
 
 from stock import services
+from stock.access import REFUSED, can_edit
 from stock.models import Amount, ShoppingItem, StockItem, amount_text
 from web.forms import ShoppingForm
 from web.notices import SAVE_FAILED, tell
+from web.refusal import edit_screen
 from web.stock import PLACES, SHELVES, short_date
 from web.words import with_eul, with_eun
 
@@ -92,6 +94,7 @@ def _done_panel(request: HttpRequest) -> dict[str, Any] | None:
         say = f"재고에 {len(stocked)}가지를 넣었습니다: {names}" if names else "목록에서 뺐습니다."
     return {
         "batch": done["batch"],
+        "undo": services.may_undo(current_principal(request), done["batch"]),
         "stocked": stocked,
         "dropped": ", ".join(row["name"] for row in done["dropped"]),
         "fresh": fresh,
@@ -121,8 +124,9 @@ def page(
         "home": home,
         "groups": _groups(items),
         "total": len(items),
-        "finish": _summary(items) if items else None,
+        "finish": _summary(items) if items and can_edit(current_principal(request)) else None,
         "done": _done_panel(request),
+        "refused_text": REFUSED,
         "quick": {"request_key": uuid4().hex, **(quick or {})},
         "drawer": drawer,
     }
@@ -331,6 +335,7 @@ def _clash(
 
 @require_http_methods(["GET", "POST"])
 @login_required
+@edit_screen
 def edit(request: HttpRequest, item_id: int) -> HttpResponse:
     if current_tenant_or_none() is None:
         return redirect("home")

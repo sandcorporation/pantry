@@ -23,11 +23,14 @@
     button.disabled = !checked.length;
   }
 
-  function failed(box) {
-    var text = box.dataset.name + " 체크를 저장하지 못해 되돌렸습니다.";
+  function failed(box, refused) {
+    var template = document.getElementById("check-failed");
+    var text = box.dataset.name + (refused
+      ? " 체크를 되돌렸습니다. " + template.dataset.refused
+      : " 체크를 저장하지 못해 되돌렸습니다.");
     var old = document.getElementById("notice");
     if (old) old.remove();
-    var notice = document.getElementById("check-failed").content.firstElementChild.cloneNode(true);
+    var notice = template.content.firstElementChild.cloneNode(true);
     notice.querySelector(".sc-savebar-text").textContent = text;
     notice.querySelector("button").addEventListener("click", function () {
       notice.remove();
@@ -48,7 +51,10 @@
       redirect: "manual",
       keepalive: true
     }).then(function (response) {
-      if (!response.ok) throw new Error("save failed");
+      if (response.ok) return;
+      var error = new Error("save failed");
+      error.refused = response.status === 403 && response.headers.has("X-Pantry-Refused");
+      throw error;
     });
   }
 
@@ -66,7 +72,7 @@
       saving.delete(box);
       box.checked = saved.get(box);
       summary();
-      failed(box);
+      failed(box, error.refused);
       throw error;
     });
     saving.set(box, request);

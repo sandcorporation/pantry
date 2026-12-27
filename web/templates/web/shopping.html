@@ -20,15 +20,18 @@
       {% endif %}
       {% if done.dropped %}<p class="pt-muted">목록에서만 뺌: {{ done.dropped }}</p>{% endif %}
       <div class="pt-actions">
-        <form method="post" action="{% url 'undo' done.batch %}">
-          {% csrf_token %}<input type="hidden" name="next" value="{% url 'shopping' %}">
-          <button class="sc-btn sc-btn--secondary">되돌리기</button>
-        </form>
+        {% if done.undo %}
+          <form method="post" action="{% url 'undo' done.batch %}">
+            {% csrf_token %}<input type="hidden" name="next" value="{% url 'shopping' %}">
+            <button class="sc-btn sc-btn--secondary">되돌리기</button>
+          </form>
+        {% endif %}
         <form method="post" action="{% url 'close-done' %}">{% csrf_token %}<button class="sc-btn sc-btn--secondary pt-bare">닫기</button></form>
       </div>
     </div>
   </section>
 {% endif %}
+{% if can_edit %}
 <form class="pt-quick pt-read" method="post" action="{% url 'shopping' %}" novalidate>
   {% csrf_token %}<input type="hidden" name="request_key" value="{{ quick.request_key }}">
   <label class="sc-visually-hidden" for="quick-name">살 것</label>
@@ -37,6 +40,7 @@
   {% include "web/_field_error.html" with errors=quick.errors id="quick" %}
   <label class="pt-tick"><input type="checkbox" name="non" value="1"{% if quick.non %} checked{% endif %}> 식재료 아님</label>
 </form>
+{% endif %}
 {% if total %}
   <div class="pt-lines pt-read">
     {% for group in groups %}
@@ -45,6 +49,12 @@
         <ul class="sc-list">
           {% for row in group.rows %}
             <li class="pt-li">
+              {% if not can_edit %}
+                <div class="pt-row{% if row.item.checked %} pt-got{% endif %}">
+                  <span class="pt-row-name"><b>{{ row.item.name }}</b> <span>{{ row.quantity }}</span></span>
+                  {% if row.item.checked %}<span class="sc-list-meta">담음</span>{% endif %}
+                </div>
+              {% else %}
               <form class="pt-checkform" method="post" action="{% url 'check-shopping' row.item.pk %}">
                 {% csrf_token %}
                 <label class="pt-row pt-check">
@@ -54,6 +64,7 @@
                 <noscript><button class="sc-btn sc-btn--secondary sc-btn--sm">저장</button></noscript>
               </form>
               <a class="sc-icon-btn pt-touch" id="sh-{{ row.item.pk }}" href="{% url 'edit-shopping' row.item.pk %}" aria-label="{{ row.item.name }} 고치기"{% if notice.focus == row.anchor %} autofocus{% endif %}>{% include "web/_icon.html" with name="edit" size=18 %}</a>
+              {% endif %}
             </li>
           {% endfor %}
         </ul>
@@ -63,12 +74,14 @@
 {% else %}
   <div class="pt-empty"><p>살 것이 없습니다</p></div>
 {% endif %}
+{% if can_edit %}
 {# 체크 저장에 실패하면 스크립트가 이 알림을 띄운다. #}
-<template id="check-failed">
+<template id="check-failed" data-refused="{{ refused_text }}">
   <div class="sc-savebar pt-notice--error" id="notice">
     <span class="sc-savebar-text"></span>
     <span class="sc-savebar-actions"><button type="button" class="sc-icon-btn pt-touch" aria-label="알림 닫기">{% include "web/_icon.html" with name="close" size=18 %}</button></span>
   </div>
 </template>
 <script src="{% asset 'app/shopping.js' %}" defer></script>
+{% endif %}
 {% endblock %}

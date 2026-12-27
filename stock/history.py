@@ -4,10 +4,11 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sandcorp_kit.core.principal import Principal
+from sandcorp_kit.core.scopes import has_scope
 from sandcorp_kit.perm.check import require
 
 from accounts.names import member_name
-from stock import batches, services
+from stock import access, batches, services
 from stock.batches import RowChange
 from stock.models import Batch
 
@@ -63,6 +64,8 @@ def list_changes(principal: Principal, *, limit: int = 20) -> list[Entry]:
         first: tuple[int, ...] = ()
         if undone:
             pass
+        elif not has_scope(principal.scopes, batches.undo_scope(changes[batch.pk])):
+            reason = access.NO_UNDO
         elif standing.differs:
             first = standing.first
             reason = LATER_CHANGED if first else batches.CHANGED
