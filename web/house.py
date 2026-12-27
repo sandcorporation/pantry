@@ -19,15 +19,23 @@ from django.utils.timezone import localdate
 from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from sandcorp_kit.core.context import current_tenant, current_tenant_or_none
-from sandcorp_kit.core.errors import Conflict, InvalidArgs, NotFound, NotPermitted
+from sandcorp_kit.core.errors import (
+    Conflict,
+    InsufficientScope,
+    InvalidArgs,
+    NotFound,
+    NotPermitted,
+)
 from sandcorp_kit.perm.check import check, current_principal, require
 
 from accounts import deletion, homes, invites
+from accounts.homes import Access
 from accounts.names import member_name
 from stock import records, services
 from web import invites as invite_links
 from web.forms import HomeInfoForm, split_list
 from web.notices import SAVE_FAILED, tell
+from web.refusal import edit_screen, refused
 from web.words import with_eul
 
 MAKE_BUTTON = "make-invite"
@@ -56,6 +64,8 @@ def _in_home[**P](
         try:
             return view(request, *args, **kwargs)
         except (NotPermitted, NotFound) as error:
+            if refused(error):
+                raise  # `RefusalMiddleware`
             return HttpResponse(str(error), status=error.status, content_type="text/plain")
 
     return login_required(wrapped)
@@ -69,6 +79,11 @@ class MemberRow:
     email: str
     is_owner: bool
     is_me: bool
+    access: Access
+
+    @property
+    def anchor(self) -> str:
+        return f"access-{self.membership_id}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +92,7 @@ class InviteRow:
     made: str
     until: str
     expired: bool
+    access: str
 
 
 def _day(day: date) -> str:
@@ -89,7 +105,8 @@ def _members(request: HttpRequest) -> list[MemberRow]:
         mine = member.user.pk == request.user.pk
         name = "나" if mine else member_name(member.user)
         email = member.user.email if member.user.email != name else ""
-        rows.append(MemberRow(member.membership_id, name, email, member.is_owner, mine))
+        row = MemberRow(member.membership_id, name, email, member.is_owner, mine, member.access)
+        rows.append(row)
     return rows
 
 
@@ -100,7 +117,11 @@ def _page(
     own = bool(check(principal, "member.manage"))
     pending = [
         InviteRow(
-            row.id, _day(localdate(row.created_at)), _day(localdate(row.expires_at)), row.expired
+            row.id,
+            _day(localdate(row.created_at)),
+            _day(localdate(row.expires_at)),
+            row.expired,
+            row.access.label,
         )
         for row in (invites.pending(principal) if own else [])
     ]
@@ -112,6 +133,7 @@ def _page(
         "own": own,
         "members": _members(request),
         "invites": pending,
+        "accesses": Access.choices,
         "mcp_url": settings.MCP_RESOURCE,
         **(extra or {}),
     }
@@ -205,6 +227,7 @@ def _rejected(
 
 @require_http_methods(["GET", "POST"])
 @_in_home
+@edit_screen
 def edit(request: HttpRequest) -> HttpResponse:
     """이름·인원·「모두」·조리 도구. 사람 목록은 보내지도 바꾸지도 않는다."""
     principal = current_principal(request)
@@ -498,12 +521,21 @@ def edit_diner(request: HttpRequest, number: int) -> HttpResponse:
 @_in_home
 def make_invite(request: HttpRequest) -> HttpResponse:
     """링크는 이 답에만 있다 — 세션·쿠키·주소 어디에도 담지 않는다."""
+    # 권한 칸이 생기기 전에 연 화면은 보내지 않는다.
+    access = request.POST.get("access", Access.EDIT)
     try:
-        created = invites.create(current_principal(request))
+        created = invites.create(current_principal(request), access)
+    except InvalidArgs as error:
+        tell(request, str(error), error=True, focus=MAKE_BUTTON)
+        return redirect("house")
     except DatabaseError:
         tell(request, "링크를 만들지 못했습니다. 다시 눌러 주세요.", error=True, focus=MAKE_BUTTON)
         return redirect("house")
-    response = _page(request, {"fresh": invite_links.link(request, created.token)})
+    fresh: dict[str, object] = {
+        "fresh": invite_links.link(request, created.token),
+        "fresh_access": Access(access).label,
+    }
+    response = _page(request, fresh)
     add_never_cache_headers(response)
     return response
 
@@ -519,6 +551,34 @@ def cancel_invite(request: HttpRequest, invite_id: int) -> HttpResponse:
         tell(request, SAVE_FAILED, error=True, focus=MAKE_BUTTON)
     else:
         tell(request, "초대 링크를 취소했습니다.", focus=MAKE_BUTTON)
+    return redirect("house")
+
+
+# ── 권한 ─────────────────────────────────────────────────────────────────────
+
+
+@require_POST
+@_in_home
+def set_access(request: HttpRequest, membership_id: int) -> HttpResponse:
+    principal = current_principal(request)
+    access = request.POST.get("access", "")
+    focus = f"access-{membership_id}"
+    try:
+        homes.set_access(principal, membership_id, access)
+    except InsufficientScope:
+        # 화면을 연 사이 집주인이 바뀌었다.
+        tell(request, "집주인만 권한을 바꿀 수 있습니다. 바꾸지 않았습니다.", error=True)
+    except NotPermitted as error:
+        tell(request, str(error), error=True, focus=focus)
+    except NotFound:
+        tell(request, "이미 나간 사람입니다. 바꾸지 않았습니다.", error=True, focus=MAKE_BUTTON)
+    except InvalidArgs as error:
+        tell(request, str(error), error=True, focus=focus)
+    except DatabaseError:
+        tell(request, SAVE_FAILED, error=True, focus=focus)
+    else:
+        name = next(row.name for row in _members(request) if row.membership_id == membership_id)
+        tell(request, f"{name} 님은 이제 「{Access(access).label}」입니다.", focus=focus)
     return redirect("house")
 
 

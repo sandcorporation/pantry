@@ -12,7 +12,7 @@ from django.views.decorators.http import require_GET, require_POST
 from django.views.static import serve
 from sandcorp_kit.auth.session import logout as end_session
 from sandcorp_kit.core.context import current_tenant_or_none
-from sandcorp_kit.core.errors import NotFound, NotPermitted
+from sandcorp_kit.core.errors import InsufficientScope, NotFound, NotPermitted
 from sandcorp_kit.core.reverse import kit_reverse
 from sandcorp_kit.perm.check import current_principal
 
@@ -93,6 +93,8 @@ def undo(request: HttpRequest, batch_id: int) -> HttpResponse:
         # 먼저 되돌릴 묶음이 있으면 번호 대신 기록 화면이 보여 준다. 그 밖의 까닭은 그대로.
         text = "뒤에 같은 항목이 바뀌어 되돌리지 못했습니다." if error.batches else str(error)
         tell(request, text, error=True)
+    except InsufficientScope:
+        raise  # `RefusalMiddleware`
     except NotPermitted as error:
         tell(request, str(error), error=True)
     except NotFound:

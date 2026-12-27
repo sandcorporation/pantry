@@ -4,11 +4,11 @@
 
 ## 구조
 
-- `config/` 설정·URL, `accounts/` 신원과 집, `stock/` 재고 서비스와 MCP 도구(`tools.py`, 입력과 거절 까닭은 `tool_inputs.py`, 레시피 순서의 조리법 표와 검사는 `steps.py`, 1인분 칼로리 계산은 `kcal.py`), `web/` 화면(레시피 고치기의 순서 줄은 `step_rows.py`, 재료 줄은 `ingredient_rows.py`). 시험은 `<앱>/tests/`.
+- `config/` 설정·URL, `accounts/` 신원과 집, `stock/` 재고 서비스와 MCP 도구(`tools.py`, 입력과 거절 까닭은 `tool_inputs.py`, 레시피 순서의 조리법 표와 검사는 `steps.py`, 1인분 칼로리 계산은 `kcal.py`), `web/` 화면(레시피 고치기의 순서 줄은 `step_rows.py`, 재료 줄은 `ingredient_rows.py`, 읽기만인 사람의 `can_edit`·고치는 화면 문·권한 거절 화면은 `refusal.py`). 시험은 `<앱>/tests/`.
 - 웹과 MCP 는 같은 서비스 함수(`stock/services.py`)를 지난다. 집 자료 쓰기는 `stock/batches.py` 의 `writing()`(집 잠금 먼저) 안에서 `Draft` 로 한다(장보기 체크만 묶음 없이 쓴다). 해 먹은 기록·레시피·집 정보는 `stock/records.py`(집 인원은 `HomeInfo`, 집 이름은 `Tenant.name`). 「바뀐 것」 읽기는 `stock/history.py`.
 - 같은 사람 = (발급자, `sub`) — `accounts/identity.py`. 메일로 합치지 않는다.
 - 집 = 활성 멤버십 하나 — `accounts/homes.py`. 요청 값으로 고르지 않는다.
-- 권한: 집주인, 고치기까지(`family`), 읽기만(`reader`, 사람별만 고친다) — 역할과 이름의 짝은 `accounts/homes.py` 의 `Access`. 저장 권한(`pantry.write`·`pantry.diners`, `stock/access.py`)은 `writing()` 이 집 잠금 뒤에 지금 역할로 본다.
+- 권한: 집주인, 고치기까지(`family`), 읽기만(`reader`, 사람별만 고친다) — 역할과 이름의 짝은 `accounts/homes.py` 의 `Access`. 저장 권한(`pantry.write`·`pantry.diners`, `stock/access.py`)은 `writing()` 이 집 잠금 뒤에 지금 역할로 본다. 화면은 못 하는 것을 흐리게 두지 않고 그리지 않는다(`{% if can_edit %}`). 고치는 화면의 뷰에는 `@edit_screen`, 새 주소 이름은 `web/tests/test_access_pages.py` 의 갈래에 넣는다.
 - 탈퇴·합치기 알림은 `accounts/webhooks.py` → `withdrawal.py`·`merge.py`. 화면의 사람 이름은 `accounts/names.py`. 사용자를 가리키는 「누가」 칸은 `SET_NULL`.
 
 ## 명령

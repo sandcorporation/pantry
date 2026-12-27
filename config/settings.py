@@ -50,6 +50,8 @@ MIDDLEWARE = [
     "sandcorp_kit.perm.effective.ScopeMiddleware",
     # 감사 기록의 행위자에 인증 서버의 `sub` 원문이 남지 않게 한다 — 주체가 다 만들어진 뒤.
     "accounts.middleware.OpaqueSubjectMiddleware",
+    # 권한 거절의 화면. 맨 뒤라 키트의 오류 답보다 먼저 받는다.
+    "web.refusal.RefusalMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -63,6 +65,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "web.nav.context",
                 "web.notices.context",
+                "web.refusal.context",
             ]
         },
     }

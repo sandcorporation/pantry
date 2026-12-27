@@ -122,6 +122,13 @@ def make_owner(membership: Membership) -> None:
         unassign_role(principal, membership.pk, access)
 
 
+def let_edit(membership: Membership) -> None:
+    """집주인이 아닌 구성원을 「고치기까지」로. 그 집의 문맥 안에서 부른다."""
+    principal = system_principal(membership.tenant_id)
+    assign_role(principal, membership.pk, Access.EDIT)
+    unassign_role(principal, membership.pk, Access.READ)
+
+
 def hand_over(family: list[Membership]) -> None:
     """가장 먼저 들어온 가족에게 집주인을 넘긴다. 그 집의 문맥 안에서 부른다.
 

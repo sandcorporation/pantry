@@ -27,6 +27,7 @@ from stock.batches import Saved
 from stock.models import Amount, StockItem, amount_text
 from web.forms import StockForm
 from web.notices import SAVE_FAILED, tell
+from web.refusal import edit_screen
 from web.words import with_eul
 
 SHELVES = [
@@ -175,6 +176,7 @@ def _reject(form: StockForm, error: InvalidArgs | Conflict) -> None:
 
 @require_http_methods(["GET", "POST"])
 @login_required
+@edit_screen
 def add(request: HttpRequest) -> HttpResponse:
     if current_tenant_or_none() is None:
         return redirect("home")
@@ -360,6 +362,7 @@ def _gone(request: HttpRequest) -> HttpResponse:
 
 @require_http_methods(["GET", "POST"])
 @login_required
+@edit_screen
 def edit(request: HttpRequest, item_id: int) -> HttpResponse:
     if current_tenant_or_none() is None:
         return redirect("home")

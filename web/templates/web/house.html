@@ -5,7 +5,7 @@
 <header class="sc-page-head"><div><h1 class="sc-page-head-title">{{ home.name }}</h1></div></header>
 <div class="pt-halves">
   <section>
-    <div class="sc-section-head"><h2 class="pt-h2">집 정보</h2><a class="sc-btn sc-btn--secondary sc-btn--sm" id="edit-home" href="{% url 'edit-home' %}"{% if notice.focus == 'edit-home' %} autofocus{% endif %}>고치기</a></div>
+    <div class="sc-section-head"><h2 class="pt-h2">집 정보</h2>{% if can_edit %}<a class="sc-btn sc-btn--secondary sc-btn--sm" id="edit-home" href="{% url 'edit-home' %}"{% if notice.focus == 'edit-home' %} autofocus{% endif %}>고치기</a>{% endif %}</div>
     <dl class="pt-dl">
       <div><dt>인원</dt><dd>{{ info.people }}명</dd></div>
       <div><dt>조리 도구</dt><dd>{% if info.tools %}{{ info.tools|join:", " }}{% else %}<span class="pt-muted">없음</span>{% endif %}</dd></div>
@@ -43,19 +43,34 @@
           <li class="pt-member">
             <div><b class="sc-list-title">{{ member.name }}</b> <span class="sc-badge sc-badge--{% if member.is_owner %}info{% else %}neutral{% endif %}">{% if member.is_owner %}집주인{% else %}가족{% endif %}</span>{% if member.email %}<div class="pt-muted">{{ member.email }}</div>{% endif %}</div>
             {% if own and not member.is_me %}<a class="sc-btn sc-btn--secondary sc-btn--sm" id="kick-{{ member.membership_id }}" href="{% url 'remove-member' member.membership_id %}" aria-label="{{ member.name }} 내보내기">내보내기</a>{% endif %}
+            {% if own and not member.is_owner %}
+              <form class="pt-access" method="post" action="{% url 'set-access' member.membership_id %}">
+                {% csrf_token %}
+                <label for="{{ member.anchor }}">권한</label>
+                <select class="sc-select" id="{{ member.anchor }}" name="access" aria-label="{{ member.name }} 권한" autocomplete="off"{% if notice.focus == member.anchor %} autofocus{% endif %}>
+                  {% for value, label in accesses %}<option value="{{ value }}"{% if value == member.access %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+                <button class="sc-btn sc-btn--secondary sc-btn--sm" aria-label="{{ member.name }} 권한 저장">저장</button>
+              </form>
+            {% endif %}
           </li>
         {% endfor %}
       </ul>
     </section>
     {% if own %}
       <section>
-        <div class="sc-section-head">
-          <h2 class="pt-h2">초대 링크</h2>
-          <form method="post" action="{% url 'make-invite' %}">{% csrf_token %}<button class="sc-btn sc-btn--secondary sc-btn--sm" id="make-invite"{% if notice.focus == 'make-invite' %} autofocus{% endif %}>만들기</button></form>
-        </div>
+        <div class="sc-section-head"><h2 class="pt-h2">초대 링크</h2></div>
+        <form class="pt-access" method="post" action="{% url 'make-invite' %}">
+          {% csrf_token %}
+          <label for="invite-access">권한</label>
+          <select class="sc-select" id="invite-access" name="access" autocomplete="off">
+            {% for value, label in accesses %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+          <button class="sc-btn sc-btn--secondary sc-btn--sm" id="make-invite"{% if notice.focus == 'make-invite' %} autofocus{% endif %}>만들기</button>
+        </form>
         {% if fresh %}
           <div class="sc-alert pt-fresh" id="fresh-link" data-replace="{% url 'house' %}">
-            <label for="fresh"><b class="sc-alert-title">지금만 복사할 수 있습니다</b>7일 안에 한 번 쓸 수 있습니다.</label>
+            <label for="fresh"><b class="sc-alert-title">지금만 복사할 수 있습니다</b>「{{ fresh_access }}」 권한입니다. 7일 안에 한 번 쓸 수 있습니다.</label>
             <div class="pt-copy"><input class="sc-input" id="fresh" readonly value="{{ fresh }}"><button type="button" class="sc-btn" data-copy="fresh" hidden>복사</button></div>
             <span class="sc-visually-hidden" data-say="live">초대 링크를 만들었습니다. 지금만 복사할 수 있습니다.</span>
           </div>
@@ -64,7 +79,7 @@
           <ul class="sc-list">
             {% for invite in invites %}
               <li class="pt-member">
-                <span>{{ invite.made }} 만듦 · {{ invite.until }}까지</span>
+                <span>{{ invite.made }} 만듦 · {{ invite.until }}까지 · {{ invite.access }}</span>
                 {% if invite.expired %}<span class="sc-badge sc-badge--neutral">만료</span>{% else %}<form method="post" action="{% url 'cancel-invite' invite.id %}">{% csrf_token %}<button class="sc-btn sc-btn--secondary sc-btn--sm" aria-label="{{ invite.until }}까지인 초대 링크 취소">취소</button></form>{% endif %}
               </li>
             {% endfor %}
@@ -78,7 +93,7 @@
       <div class="sc-section-head"><h2 class="pt-h2">내 AI 연결</h2></div>
       <p class="pt-house-text">AI 앱의 커넥터 설정에 이 주소를 붙여 넣으세요.</p>
       <div class="pt-copy"><label class="sc-visually-hidden" for="mcp">AI 연결 주소</label><input class="sc-input" id="mcp" readonly value="{{ mcp_url }}"><button type="button" class="sc-btn" data-copy="mcp" hidden>복사</button></div>
-      <p class="pt-muted pt-house-text">연결한 AI는 재고·장보기·레시피와 못 먹는 것·먹어도 되는 것·싫어하는 것을 읽고 고칩니다. 바뀐 것은 기록에서 되돌릴 수 있습니다.</p>
+      <p class="pt-muted pt-house-text">{% if can_edit %}연결한 AI는 재고·장보기·레시피와 못 먹는 것·먹어도 되는 것·싫어하는 것을 읽고 고칩니다. 바뀐 것은 기록에서 되돌릴 수 있습니다.{% else %}연결한 AI는 재고·장보기·레시피와 집 정보를 읽고, 사람별로 못 먹는 것·먹어도 되는 것·싫어하는 것만 고칩니다. 권한은 집주인이 바꿉니다.{% endif %}</p>
     </section>
     <section>
       <div class="sc-section-head"><h2 class="pt-h2">내 계정</h2></div>

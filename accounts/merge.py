@@ -13,7 +13,7 @@ from sandcorp_kit.core.models import Membership
 from sandcorp_kit.perm.models import Invite
 
 from accounts import departure, withdrawal
-from accounts.homes import active_membership
+from accounts.homes import Access, access_of, active_membership
 from accounts.identity import user_named, username_for
 from accounts.models import EmptyHome
 from stock.models import Batch
@@ -100,10 +100,15 @@ def _carry(membership: Membership, source: User, target: User) -> None:
 
 
 def _combine(mine: Membership, theirs: Membership) -> None:
-    """같은 집 — 남는 계정의 멤버십 하나로, 높은 역할로."""
+    """같은 집 — 남는 계정의 멤버십 하나로, 높은 역할로(집주인, 고치기까지, 읽기만 차례).
+
+    `_move` 가 사람과 집을 잠근 뒤라 여기서 읽는 역할은 그사이 바뀌지 않는다."""
     with with_tenant(theirs.tenant):
-        if departure.is_owner(mine) and not departure.is_owner(theirs):
-            departure.make_owner(theirs)
+        if not departure.is_owner(theirs):
+            if departure.is_owner(mine):
+                departure.make_owner(theirs)
+            elif access_of(mine.pk) == Access.EDIT:
+                departure.let_edit(theirs)
         Invite.objects.filter(inviter=mine).update(inviter=theirs)
         departure.drop_membership(mine)
 

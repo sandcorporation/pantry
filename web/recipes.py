@@ -23,6 +23,7 @@ from stock.models import Recipe
 from web import ingredient_rows, step_rows
 from web.forms import RecipeForm
 from web.notices import SAVE_FAILED, tell
+from web.refusal import edit_screen
 
 EDIT_BUTTON = "edit-recipe"
 type Lines = list[ingredient_rows.Line]
@@ -210,6 +211,7 @@ def _press_ingredient(post: QueryDict, lines: Lines) -> tuple[str, Focus] | None
 
 @require_http_methods(["GET", "POST"])
 @login_required
+@edit_screen
 def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
     if current_tenant_or_none() is None:
         return redirect("home")

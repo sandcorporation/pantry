@@ -11,13 +11,13 @@
       <h1 class="sc-page-head-title">{{ recipe.name }}</h1>
       <p class="sc-page-head-sub">{% include "web/_servings.html" %}</p>
     </div>
-    <div class="sc-page-head-actions">
+    {% if can_edit %}<div class="sc-page-head-actions">
       <form method="post" action="{% url 'delete-recipe' recipe.pk %}">
         {% csrf_token %}<input type="hidden" name="version" value="{{ recipe.version }}"><input type="hidden" name="request_key" value="{{ request_key }}">
         <button class="sc-btn sc-btn--secondary sc-btn--sm">지우기</button>
       </form>
       <a class="sc-btn sc-btn--secondary sc-btn--sm" id="edit-recipe" href="{% url 'edit-recipe' recipe.pk %}"{% if notice.focus == 'edit-recipe' %} autofocus{% endif %}>고치기</a>
-    </div>
+    </div>{% endif %}
   </header>
   <div class="pt-pair">
     <section>

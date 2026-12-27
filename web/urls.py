@@ -30,6 +30,7 @@ urlpatterns = [
     path("house/invites/", house.make_invite, name="make-invite"),
     path("house/invites/<int:invite_id>/cancel/", house.cancel_invite, name="cancel-invite"),
     path("house/members/<int:membership_id>/remove/", house.remove, name="remove-member"),
+    path("house/members/<int:membership_id>/access/", house.set_access, name="set-access"),
     path("house/leave/", house.leave, name="leave-home"),
     path("house/delete/", house.delete, name="delete-home"),
     path("undo/<int:batch_id>/", views.undo, name="undo"),
