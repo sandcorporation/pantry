@@ -481,6 +481,24 @@ def test_the_owner_changes_access_and_is_told(house: House) -> None:
     assert ">가족</span>" in shown
 
 
+def test_a_person_who_leaves_right_after_the_save_is_not_an_error(
+    house: House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    member = Membership.objects.get(user=house.reader.user).pk
+    save = homes.set_access
+
+    def save_then_leave(principal: Any, membership_id: int, value: str) -> None:
+        save(principal, membership_id, value)
+        with at_home(house.reader.user) as leaving:
+            homes.leave_home(leaving)
+
+    monkeypatch.setattr(homes, "set_access", save_then_leave)
+
+    answer = house.owner.web.post(f"/house/members/{member}/access/", {"access": "family"})
+
+    assert (answer.status_code, answer["Location"]) == (302, "/house/")
+
+
 def test_the_owner_has_no_access_control_on_their_own_row(house: House) -> None:
     owner = Membership.objects.get(user=house.owner.user)
 

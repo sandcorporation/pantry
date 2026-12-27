@@ -577,8 +577,11 @@ def set_access(request: HttpRequest, membership_id: int) -> HttpResponse:
     except DatabaseError:
         tell(request, SAVE_FAILED, error=True, focus=focus)
     else:
-        name = next(row.name for row in _members(request) if row.membership_id == membership_id)
-        tell(request, f"{name} 님은 이제 「{Access(access).label}」입니다.", focus=focus)
+        rows = _members(request)
+        name = next((row.name for row in rows if row.membership_id == membership_id), None)
+        # 저장한 사이 나간 사람은 줄이 없다. 알릴 이름도 없다.
+        if name is not None:
+            tell(request, f"{name} 님은 이제 「{Access(access).label}」입니다.", focus=focus)
     return redirect("house")
 
 

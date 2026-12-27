@@ -9,10 +9,10 @@ from django.test import Client
 from sandcorp_kit.audit.models import AuditEvent
 from sandcorp_kit.core.context import with_tenant
 from sandcorp_kit.core.errors import InsufficientScope, NotFound
-from sandcorp_kit.core.models import Tenant
+from sandcorp_kit.core.models import Membership, Tenant
 from sandcorp_kit.core.principal import Principal
 
-from accounts.homes import create_home
+from accounts.homes import create_home, set_access
 from config.tests.support import Idp, at_home, call, join, result, rpc
 from stock import access, history, records, services
 from stock.models import Batch, Change, CookLog, HomeInfo, Recipe, ShoppingItem, StockItem
@@ -346,10 +346,41 @@ def test_a_reader_neither_sees_nor_runs_the_edit_tools(
     before = _state()
 
     assert _listed(token) == READS | {"update_home", "undo_change"}
-    refused = call(token, name, arguments)
+    _refused(token, name, arguments)
 
-    assert "result" not in refused.json()
     assert _state() == before
+
+
+def test_an_ai_that_was_open_before_being_lowered_is_told_why(
+    idp: Idp, users: dict[str, User], rows: Rows
+) -> None:
+    token = idp.token("family", ISSUED)
+    assert _listed(token) >= NEVER_FOR_READERS
+    member = Membership.objects.get(user=users["family"]).pk
+    with at_home(users["owner"]) as owner:
+        services.check_shopping(owner, rows.line, True)
+        set_access(owner, member, "reader")
+    before = _state()
+    asked: list[tuple[str, dict[str, object]]] = [
+        ("apply_changes", {"changes": [{"op": "add", "target": "stock", "name": "계란"}]}),
+        ("finish_shopping", {}),
+    ]
+
+    for name, arguments in asked:
+        response = call(token, name, arguments)
+        assert response.status_code == 200, response.content
+        assert "WWW-Authenticate" not in response.headers
+        outcome = response.json()["result"]
+        assert outcome["isError"], outcome
+        assert outcome["structuredContent"]["error"] == "insufficient_scope"
+        assert "권한이 없다" in outcome["content"][0]["text"]
+    assert _state() == before
+
+    with at_home(users["owner"]) as owner:
+        set_access(owner, member, "family")
+    for name, arguments in asked:
+        result(call(token, name, arguments))
+    assert _state() != before
 
 
 @pytest.mark.parametrize("who", ["owner", "family", "reader"])
