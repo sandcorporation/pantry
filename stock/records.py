@@ -22,6 +22,13 @@ from stock.steps import MAX_INGREDIENT_AMOUNT, MAX_ITEMS, MAX_NAME
 
 MAX_NOTE = 200
 MAX_PEOPLE = 99
+MIN_KCAL, MAX_KCAL = 1, 5000
+KCAL_RANGE = f"{MIN_KCAL} 이상 {MAX_KCAL} 이하 정수로 적어 주세요."
+KCAL_MISSING = (
+    "1인분 칼로리(kcal_per_serving)가 빠졌습니다. 재료와 양으로 어림해 "
+    f"{MIN_KCAL} 이상 {MAX_KCAL} 이하 정수로 보내 주세요. 어림할 수 없으면 null 을 보내 주세요. "
+    f"{recipe_steps.OLD_SCHEMA}"
+)
 HOME_LISTS = ("cannot_eat", "dislikes", "tools")
 MOVED = "다른 사람이 먼저 고쳤습니다."
 # 한 사람의 「못 먹는 것」과 「먹어도 되는 것」에 같은 글이 있을 때. 뒤의 것은 `can_eat` 을 안 보내
@@ -104,8 +111,11 @@ class AddRecipe:
     ingredients: Sequence[Ingredient] = ()
     # 줄마다 글이거나 `stock.steps.FIELDS` 칸의 객체.
     steps: Sequence[object] = ()
-    # AI 의 저장. 조리법의 필수 칸과 재료 대조를 본다.
+    # AI 의 저장. 조리법의 필수 칸과 재료 대조를 보고, 칼로리를 빠뜨리면 거절한다.
     by_ai: bool = False
+    kcal_per_serving: int | None = None
+    # 값 없음(null)을 보냈다. 둘 다 기본값이면 보내지 않은 것이다.
+    no_kcal: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +129,8 @@ class UpdateRecipe:
     ingredients: Sequence[Ingredient] | None = None
     steps: Sequence[object] | None = None
     by_ai: bool = False
+    kcal_per_serving: int | None = None
+    no_kcal: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -394,6 +406,19 @@ def _recipe_values(change: AddRecipe | UpdateRecipe, held: Recipe | None = None)
         values["name"] = _required(change.name, "name", "이름을", wrong)
     if change.servings is not None:
         values["servings"] = _number(change.servings, "servings", wrong)
+    if change.kcal_per_serving is not None:
+        if not MIN_KCAL <= change.kcal_per_serving <= MAX_KCAL:
+            wrong["kcal_per_serving"] = KCAL_RANGE
+        values["kcal_per_serving"] = change.kcal_per_serving
+    elif change.no_kcal:
+        values["kcal_per_serving"] = None
+    elif change.by_ai and (
+        isinstance(change, AddRecipe)
+        or change.servings is not None
+        or change.ingredients is not None
+    ):
+        # 양이 바뀌었을 수 있다. 저장된 값과 같은 것을 보내도 다시 묻는다.
+        wrong["kcal_per_serving"] = KCAL_MISSING
     if change.ingredients is not None:
         values["ingredients"] = _ingredients(change.ingredients, wrong)
     faults: list[recipe_steps.Fault] = []
@@ -475,7 +500,8 @@ def record_data(target: Target, row_id: str, values: Values) -> dict[str, object
     data = {
         "id": row_id,
         "version": values["version"],
-        # 칸이 생기기 전의 묶음에는 그 칸이 없다.
+        # 칸이 생기기 전의 묶음에는 그 칸이 없다. 나중에 더한 칸은 빈 값으로 읽는다.
+        **dict.fromkeys(target.later),
         **{name: values[name] for name in target.fields if name in values},
     }
     if "diners" in data:

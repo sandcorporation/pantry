@@ -81,6 +81,8 @@ def _apply(token: str, *changes: dict[str, Any]) -> dict[str, Any]:
 
 
 def _add(target: str, **fields: Any) -> dict[str, Any]:
+    if target == "recipe":
+        fields = {"kcal_per_serving": None, **fields}
     return {"op": "add", "target": target, **fields}
 
 
@@ -447,7 +449,13 @@ def test_every_kind_of_row_is_updated_and_removed(token: str) -> None:
         token,
         _on("update", "shopping", rows["shopping"], amount=_count(2, "단")),
         _on("update", "cook", rows["cook"], note="좋다"),
-        _on("update", "recipe", rows["recipe"], ingredients=[{"name": "쌀", "amount": "1컵"}]),
+        _on(
+            "update",
+            "recipe",
+            rows["recipe"],
+            kcal_per_serving=None,
+            ingredients=[{"name": "쌀", "amount": "1컵"}],
+        ),
     )
     rows = {change["target"]: change["after"] for change in updated["changes"]}
 

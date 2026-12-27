@@ -24,6 +24,7 @@ from web.forms import RecipeForm
 from web.notices import SAVE_FAILED, tell
 
 EDIT_BUTTON = "edit-recipe"
+KCAL = "kcal_per_serving"
 type Lines = list[tuple[str, str]]
 # 초점을 받을 (칸이나 단추, 몇 번째 줄).
 type Focus = tuple[str, int]
@@ -145,6 +146,10 @@ def _step_text(step: steps.Stored | None) -> str:
     return "\n".join(line for line in said if line)
 
 
+def _kcal_text(kcal: int | None) -> str:
+    return "없음" if kcal is None else f"약 {kcal}kcal"
+
+
 def _clash(
     request: HttpRequest,
     recipe: Recipe,
@@ -159,6 +164,10 @@ def _clash(
         ("인분", f"{recipe.servings}인분", f"{data['servings']}인분"),
         ("재료", _amounts_text(theirs), _amounts_text(mine)),
     ]
+    # 칸이 없던 화면에서 온 저장은 저장된 값을 남기므로 견주지 않는다.
+    if KCAL in request.POST:
+        held_kcal = _kcal_text(recipe.kcal_per_serving)
+        pairs.insert(2, ("1인분 칼로리", held_kcal, _kcal_text(data[KCAL])))
     differences = [pair for pair in pairs if pair[1] != pair[2]]
     for number, (held, sent) in enumerate(zip_longest(recipe.steps, mine_steps), 1):
         if held != sent:
@@ -229,6 +238,7 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
         initial = {
             "name": recipe.name,
             "servings": recipe.servings,
+            KCAL: recipe.kcal_per_serving,
             "version": recipe.version,
             "request_key": uuid4().hex,
         }
@@ -239,6 +249,11 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
     if request.POST.get("keep") == "theirs":
         tell(request, "가족이 고친 값을 그대로 뒀습니다.", focus=EDIT_BUTTON)
         return redirect("recipe", recipe.pk)
+    # 배포 전에 연 화면에는 칼로리 칸이 없다. 그 저장은 저장된 값을 남기고, 다시 그리는 서랍에는
+    # 그 값을 채운다 — 빈 칸으로 그리면 다음 저장이 지운다.
+    post = request.POST.copy()
+    if KCAL not in request.POST:
+        post[KCAL] = "" if recipe.kcal_per_serving is None else str(recipe.kcal_per_serving)
     lines = _lines(request)
     rows, sent = step_rows.read(request.POST, recipe.steps)
     # 스크립트 없이 줄을 더하고 빼고 옮긴다. 저장하지 않는다.
@@ -246,7 +261,7 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
     if pressed is None and (focus := step_rows.press(request.POST, rows)) is not None:
         pressed = focus, ("", 0)
     if pressed is not None:
-        form = RecipeForm(initial=request.POST.dict())
+        form = RecipeForm(initial=post.dict())
         drawer = _drawer(recipe.pk, form, lines, rows, focus=pressed[0], ingredient=pressed[1])
         return _page(request, recipe, drawer)
 
@@ -258,7 +273,7 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
         checked = steps.check(sent, by_ai=False)
         mine, faults = checked.steps, checked.faults
         kept = sent if faults else mine
-    form = RecipeForm(request.POST)
+    form = RecipeForm(post)
     status = 400
     if form.is_valid():
         data = form.cleaned_data
@@ -272,6 +287,8 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
             servings=data["servings"],
             ingredients=_ingredients([line for line in filled if any(line)], recipe),
             steps=kept,
+            kcal_per_serving=data[KCAL] if KCAL in request.POST else None,
+            no_kcal=KCAL in request.POST and data[KCAL] is None,
         )
         try:
             saved = services.apply_changes(principal, [change], request_key=data["request_key"])

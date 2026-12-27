@@ -41,6 +41,9 @@ class Target:
     loose: tuple[str, ...] = ()
     # 집 안에서 하나뿐이어야 하는 칸. 되돌리기는 지금 그 값을 가진 남의 줄을 그대로 둔다.
     once: str = ""
+    # 묶음이 생긴 뒤에 더한 칸. 전·후에 없으면 빈 값이었다. 고친 줄은 그 칸을 견주지도
+    # 되돌리지도 않지만, 더한 줄은 빈 값과 견준다 — 뒤에 적은 값은 뒤의 고침이다.
+    later: tuple[str, ...] = ()
 
     def snapshot(self, row: TenantScoped) -> Values:
         values = {name: _plain(getattr(row, name)) for name in (*self.fields, *self.loose)}
@@ -94,7 +97,12 @@ STOCK = Target(
     ),
 )
 COOK = Target("cook", CookLog, ("cooked_on", "menu", "note"))
-RECIPE = Target("recipe", Recipe, ("name", "servings", "ingredients", "steps"))
+RECIPE = Target(
+    "recipe",
+    Recipe,
+    ("name", "servings", "kcal_per_serving", "ingredients", "steps"),
+    later=("kcal_per_serving",),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,8 +246,21 @@ def saved_of(batch: Batch) -> Saved:
 # ── 요청 키 ──────────────────────────────────────────────────────────────────
 
 
+# 나중에 생긴 변경의 칸. 안 보냈으면 지문에 넣지 않는다 — 배포가 겹쳐 두 이미지가 받아도 같은
+# 요청의 지문은 같다.
+_LATER_ARGS = frozenset({"kcal_per_serving", "no_kcal"})
+
+
+def _sent(change: Any) -> Values:  # Any: 변경 dataclass
+    return {
+        name: value
+        for name, value in asdict(change).items()
+        if name not in _LATER_ARGS or (value is not None and value is not False)
+    }
+
+
 def digest(changes: Sequence[Any]) -> str:  # Any: 변경 dataclass
-    body = [[type(change).__name__, asdict(change)] for change in changes]
+    body = [[type(change).__name__, _sent(change)] for change in changes]
     text = json.dumps(body, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -328,7 +349,10 @@ def standings(changes: Mapping[int, Sequence[Change]]) -> dict[int, Standing]:
     def differs(change: Change) -> bool:
         target = TARGETS[change.target]
         row = rows.get((change.target, change.target_id))
-        return not target.same(change.after, None if row is None else target.snapshot(row))
+        left = change.after
+        if change.before is None and left is not None:
+            left = {**dict.fromkeys(target.later), **left}
+        return not target.same(left, None if row is None else target.snapshot(row))
 
     differing = {
         number: {(c.target, c.target_id) for c in mine if differs(c)}
