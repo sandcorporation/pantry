@@ -18,14 +18,14 @@ from sandcorp_kit.core.errors import Conflict, NotFound
 from sandcorp_kit.perm.check import current_principal
 
 from stock import records, services, steps
+from stock.kcal import per_serving
 from stock.models import Recipe
-from web import step_rows
+from web import ingredient_rows, step_rows
 from web.forms import RecipeForm
 from web.notices import SAVE_FAILED, tell
 
 EDIT_BUTTON = "edit-recipe"
-KCAL = "kcal_per_serving"
-type Lines = list[tuple[str, str]]
+type Lines = list[ingredient_rows.Line]
 # 초점을 받을 (칸이나 단추, 몇 번째 줄).
 type Focus = tuple[str, int]
 
@@ -77,12 +77,6 @@ def detail(request: HttpRequest, recipe_id: int) -> HttpResponse:
     return _page(request, recipe)
 
 
-def _lines(request: HttpRequest) -> Lines:
-    names = request.POST.getlist("ingredient_name")
-    amounts = request.POST.getlist("ingredient_amount")
-    return list(zip(names, amounts, strict=False))
-
-
 def _drawer(
     recipe_id: int,
     form: RecipeForm,
@@ -103,6 +97,7 @@ def _drawer(
         "close": f"{reverse('recipe', args=[recipe_id])}#{EDIT_BUTTON}",
         "form": form,
         "lines": lines,
+        "new_line": ingredient_rows.Line(),
         "ingredient_focus": ingredient[0],
         "ingredient_line": ingredient[1],
         "rows": rows,
@@ -128,8 +123,12 @@ def _reject(form: RecipeForm, error: Conflict | services.ChangesRejected) -> Non
         form.add_error(name if name in form.fields else None, reasons[0])
 
 
-def _amounts_text(lines: Sequence[tuple[str, str]]) -> str:
-    return ", ".join(f"{name} {amount}".strip() for name, amount in lines) or "없음"
+def _ingredients_text(lines: Sequence[ingredient_rows.Stored]) -> str:
+    said = []
+    for line in lines:
+        kcal = "" if line.get("kcal") is None else f"{line['kcal']}kcal"
+        said.append(" ".join(str(part) for part in (line["name"], line["amount"], kcal) if part))
+    return ", ".join(said) or "없음"
 
 
 def _step_text(step: steps.Stored | None) -> str:
@@ -146,28 +145,22 @@ def _step_text(step: steps.Stored | None) -> str:
     return "\n".join(line for line in said if line)
 
 
-def _kcal_text(kcal: int | None) -> str:
-    return "없음" if kcal is None else f"약 {kcal}kcal"
-
-
 def _clash(
     request: HttpRequest,
     recipe: Recipe,
     data: Mapping[str, Any],
-    lines: Lines,
+    ingredients: Sequence[records.Ingredient],
     mine_steps: Sequence[steps.Stored],
 ) -> HttpResponse:
-    theirs = [(line["name"], line["amount"]) for line in recipe.ingredients]
-    mine = [(name.strip(), amount.strip()) for name, amount in lines]
+    # 저장하면 될 값(바꾼 줄의 옛 칼로리를 비운 뒤)으로 견준다.
+    mine = [{"name": i.name, "amount": i.amount, "kcal": i.kcal} for i in ingredients]
+    total = per_serving(mine, data["servings"])
     pairs = [
         ("이름", recipe.name, data["name"]),
         ("인분", f"{recipe.servings}인분", f"{data['servings']}인분"),
-        ("재료", _amounts_text(theirs), _amounts_text(mine)),
+        ("1인분 칼로리", recipe.kcal.said or "없음", total.said or "없음"),
+        ("재료", _ingredients_text(recipe.ingredients), _ingredients_text(mine)),
     ]
-    # 칸이 없던 화면에서 온 저장은 저장된 값을 남기므로 견주지 않는다.
-    if KCAL in request.POST:
-        held_kcal = _kcal_text(recipe.kcal_per_serving)
-        pairs.insert(2, ("1인분 칼로리", held_kcal, _kcal_text(data[KCAL])))
     differences = [pair for pair in pairs if pair[1] != pair[2]]
     for number, (held, sent) in enumerate(zip_longest(recipe.steps, mine_steps), 1):
         if held != sent:
@@ -201,19 +194,10 @@ def _as_held(sent: str, held: str) -> str:
     return held if step_rows.one_line(sent) == step_rows.one_line(held) else sent
 
 
-def _ingredients(lines: Lines, recipe: Recipe) -> list[records.Ingredient]:
-    held = [(line["name"], line["amount"]) for line in recipe.ingredients]
-    if [tuple(map(step_rows.one_line, line)) for line in lines] == [
-        tuple(map(step_rows.one_line, line)) for line in held
-    ]:
-        lines = held
-    return [records.Ingredient(*line) for line in lines]
-
-
 def _press_ingredient(post: QueryDict, lines: Lines) -> tuple[str, Focus] | None:
     """스크립트 없이 재료 줄을 더하고 뺀다. (줄 밖의 초점, 줄의 초점)."""
     if "add_row" in post:
-        lines.append(("", ""))
+        lines.append(ingredient_rows.Line())
         return "", ("name", len(lines))
     if "del_row" not in post:
         return None
@@ -238,30 +222,24 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
         initial = {
             "name": recipe.name,
             "servings": recipe.servings,
-            KCAL: recipe.kcal_per_serving,
             "version": recipe.version,
             "request_key": uuid4().hex,
         }
-        lines = [(line["name"], line["amount"]) for line in recipe.ingredients]
+        lines = [ingredient_rows.of_stored(line) for line in recipe.ingredients]
         rows = step_rows.from_steps(recipe.steps)
         return _page(request, recipe, _drawer(recipe.pk, RecipeForm(initial=initial), lines, rows))
 
     if request.POST.get("keep") == "theirs":
         tell(request, "가족이 고친 값을 그대로 뒀습니다.", focus=EDIT_BUTTON)
         return redirect("recipe", recipe.pk)
-    # 배포 전에 연 화면에는 칼로리 칸이 없다. 그 저장은 저장된 값을 남기고, 다시 그리는 서랍에는
-    # 그 값을 채운다 — 빈 칸으로 그리면 다음 저장이 지운다.
-    post = request.POST.copy()
-    if KCAL not in request.POST:
-        post[KCAL] = "" if recipe.kcal_per_serving is None else str(recipe.kcal_per_serving)
-    lines = _lines(request)
+    lines = ingredient_rows.read(request.POST, recipe.ingredients)
     rows, sent = step_rows.read(request.POST, recipe.steps)
     # 스크립트 없이 줄을 더하고 빼고 옮긴다. 저장하지 않는다.
     pressed = _press_ingredient(request.POST, lines)
     if pressed is None and (focus := step_rows.press(request.POST, rows)) is not None:
         pressed = focus, ("", 0)
     if pressed is not None:
-        form = RecipeForm(initial=post.dict())
+        form = RecipeForm(initial=request.POST.dict())
         drawer = _drawer(recipe.pk, form, lines, rows, focus=pressed[0], ingredient=pressed[1])
         return _page(request, recipe, drawer)
 
@@ -273,22 +251,20 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
         checked = steps.check(sent, by_ai=False)
         mine, faults = checked.steps, checked.faults
         kept = sent if faults else mine
-    form = RecipeForm(post)
+    form = RecipeForm(request.POST)
+    bad_line = ingredient_rows.check(lines)
     status = 400
-    if form.is_valid():
+    if form.is_valid() and not bad_line:
         data = form.cleaned_data
         # 요청 키는 변경의 내용을 견주므로, 저장한 뒤 다시 보내도 같은 변경이어야 한다.
-        # 두 칸이 다 빈 줄은 뺀다.
-        filled = [(name.strip(), amount.strip()) for name, amount in lines]
+        ingredients = ingredient_rows.filled(lines, recipe.ingredients)
         change = records.UpdateRecipe(
             str(recipe.pk),
             data["version"] or 0,
             name=_as_held(data["name"], recipe.name),
             servings=data["servings"],
-            ingredients=_ingredients([line for line in filled if any(line)], recipe),
+            ingredients=ingredients,
             steps=kept,
-            kcal_per_serving=data[KCAL] if KCAL in request.POST else None,
-            no_kcal=KCAL in request.POST and data[KCAL] is None,
         )
         try:
             saved = services.apply_changes(principal, [change], request_key=data["request_key"])
@@ -297,7 +273,7 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
                 # 틀린 칸이 있으면 그것부터 고친다. 다시 저장할 때 견준다.
                 if not faults:
                     recipe = records.get_recipe(principal, recipe_id)
-                    return _clash(request, recipe, data, lines, mine)
+                    return _clash(request, recipe, data, ingredients, mine)
             else:
                 _reject(form, error)
                 status = 409
@@ -324,8 +300,10 @@ def edit(request: HttpRequest, recipe_id: int) -> HttpResponse:
                     focus=EDIT_BUTTON,
                 )
             return redirect("recipe", recipe.pk)
-    rest = step_rows.mark(rows, faults, focus=not form.first_error)
-    drawer = _drawer(recipe.pk, form, lines, rows, step_faults=rest)
+    # 재료는 순서보다 위라, 틀린 칼로리가 있으면 순서의 칸은 초점을 받지 않는다.
+    rest = step_rows.mark(rows, faults, focus=not (form.first_error or bad_line))
+    at = ("kcal", bad_line) if bad_line and not form.first_error else ("", 0)
+    drawer = _drawer(recipe.pk, form, lines, rows, ingredient=at, step_faults=rest)
     return _page(request, recipe, drawer, status)
 
 

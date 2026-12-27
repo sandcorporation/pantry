@@ -41,9 +41,6 @@ class Target:
     loose: tuple[str, ...] = ()
     # 집 안에서 하나뿐이어야 하는 칸. 되돌리기는 지금 그 값을 가진 남의 줄을 그대로 둔다.
     once: str = ""
-    # 묶음이 생긴 뒤에 더한 칸. 전·후에 없으면 빈 값이었다. 고친 줄은 그 칸을 견주지도
-    # 되돌리지도 않지만, 더한 줄은 빈 값과 견준다 — 뒤에 적은 값은 뒤의 고침이다.
-    later: tuple[str, ...] = ()
 
     def snapshot(self, row: TenantScoped) -> Values:
         values = {name: _plain(getattr(row, name)) for name in (*self.fields, *self.loose)}
@@ -97,12 +94,7 @@ STOCK = Target(
     ),
 )
 COOK = Target("cook", CookLog, ("cooked_on", "menu", "note"))
-RECIPE = Target(
-    "recipe",
-    Recipe,
-    ("name", "servings", "kcal_per_serving", "ingredients", "steps"),
-    later=("kcal_per_serving",),
-)
+RECIPE = Target("recipe", Recipe, ("name", "servings", "ingredients", "steps"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,10 +192,11 @@ class Draft:
     def commit(
         self, *, undoes: Batch | None = None, request_key: str = "", request_digest: str = ""
     ) -> Saved:
+        # 되돌리기는 견주는 칸이 같아도 남긴다. 이제 안 쓰는 칸만 고친 옛 묶음도 「되돌림」이 된다.
         changes = tuple(
             RowChange(key, row_id, before, after)
             for (key, row_id), (before, after) in self._touched.items()
-            if not TARGETS[key].same(before, after)
+            if undoes is not None or not TARGETS[key].same(before, after)
         )
         if not changes:
             return Saved(None, (), tuple(self.kept))
@@ -246,17 +239,24 @@ def saved_of(batch: Batch) -> Saved:
 # ── 요청 키 ──────────────────────────────────────────────────────────────────
 
 
-# 나중에 생긴 변경의 칸. 안 보냈으면 지문에 넣지 않는다 — 배포가 겹쳐 두 이미지가 받아도 같은
-# 요청의 지문은 같다.
-_LATER_ARGS = frozenset({"kcal_per_serving", "no_kcal"})
+# 나중에 생긴 칸(변경과 재료 줄). 안 보냈으면 지문에 넣지 않는다 — 배포가 겹쳐 두 이미지가 받아도
+# 같은 요청의 지문은 같다.
+_LATER_ARGS = frozenset({"kcal", "no_kcal", "old_kcal_sent"})
+
+
+def _without_unsent(values: Values) -> Values:
+    return {
+        name: value
+        for name, value in values.items()
+        if name not in _LATER_ARGS or (value is not None and value is not False)
+    }
 
 
 def _sent(change: Any) -> Values:  # Any: 변경 dataclass
-    return {
-        name: value
-        for name, value in asdict(change).items()
-        if name not in _LATER_ARGS or (value is not None and value is not False)
-    }
+    sent = _without_unsent(asdict(change))
+    if sent.get("ingredients") is not None:
+        sent["ingredients"] = [_without_unsent(line) for line in sent["ingredients"]]
+    return sent
 
 
 def digest(changes: Sequence[Any]) -> str:  # Any: 변경 dataclass
@@ -349,10 +349,7 @@ def standings(changes: Mapping[int, Sequence[Change]]) -> dict[int, Standing]:
     def differs(change: Change) -> bool:
         target = TARGETS[change.target]
         row = rows.get((change.target, change.target_id))
-        left = change.after
-        if change.before is None and left is not None:
-            left = {**dict.fromkeys(target.later), **left}
-        return not target.same(left, None if row is None else target.snapshot(row))
+        return not target.same(change.after, None if row is None else target.snapshot(row))
 
     differing = {
         number: {(c.target, c.target_id) for c in mine if differs(c)}

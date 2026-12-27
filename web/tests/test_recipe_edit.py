@@ -176,7 +176,7 @@ def test_saving_the_opened_form_as_it_is_changes_nothing() -> None:
     )
     before, made = held(user, number), batches(user)
     form = open_form(web, number)
-    assert form.action == f"/recipes/{number}/save/"
+    assert form.action == f"/recipes/{number}/save-lines/"
 
     after = form.submit(web)
 
@@ -503,7 +503,7 @@ def test_rows_of_the_old_form_become_the_new_form_with_the_steps() -> None:
     url = f"/recipes/{number}/edit/"
 
     same = Form(page(web.post(url, old_form(steps="썬다.\r\n얇게\r\n조린다.", add_row="1"))))
-    assert same.action == f"/recipes/{number}/save/"
+    assert same.action == f"/recipes/{number}/save-lines/"
     assert same.all("ingredient_name") == ["간장", ""]
     assert same.all(same.step(1, "text")) == ["썬다.\r\n얇게"]
     assert same.submit(web).status_code == 302
@@ -523,7 +523,7 @@ def test_the_old_form_meets_steps_that_became_fields_and_keeps_either() -> None:
 
     assert clash.status_code == 409
     shown = Form(page(clash))
-    assert shown.action == f"/recipes/{number}/save/"
+    assert shown.action == f"/recipes/{number}/save-lines/"
     assert "가족: 조리기 · 중불 · 1분 30초\n조린다" in shown.html
     assert "내 값: 썬다." in shown.html
     assert shown.submit(web, keep="theirs").status_code == 302
