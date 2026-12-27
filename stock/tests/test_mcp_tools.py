@@ -43,8 +43,8 @@ TOOLS = {
     "list_changes": ("pantry.read", True),
     "apply_changes": ("pantry.write", False),
     "finish_shopping": ("pantry.write", False),
-    "undo_change": ("pantry.write", False),
-    "update_home": ("pantry.write", False),
+    "undo_change": ("pantry.diners", False),
+    "update_home": ("pantry.diners", False),
 }
 # 도구마다 스키마를 지나는 인자.
 VALID: dict[str, dict[str, object]] = {
@@ -204,9 +204,13 @@ def test_the_readme_table_names_the_tools_of_each_scope() -> None:
     readme = (settings.BASE_DIR / "README.md").read_text()
     table = dict(re.findall(r"^\| `(pantry\.\w+)` \| (.+?) \|$", readme, re.MULTILINE))
 
+    # 로그인 서버의 `pantry.write` 토큰이 앱 안의 `pantry.diners` 를 함께 갖는다.
+    issued = {"pantry.diners": "pantry.write"}
     for scope in ("pantry.read", "pantry.write", "pantry.manage"):
         named = set(re.findall(r"`(\w+)`", table[scope]))
-        assert named == {name for name, (held, _) in TOOLS.items() if held == scope}, scope
+        assert named == {
+            name for name, (held, _) in TOOLS.items() if issued.get(held, held) == scope
+        }, scope
 
 
 def test_a_home_changed_first_is_refused_with_the_latest_version(token: str) -> None:

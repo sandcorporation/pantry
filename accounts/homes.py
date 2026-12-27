@@ -3,29 +3,63 @@
 멤버십이 `active` 가 되는 길(집 만들기, 초대 받기)은 판단 전에 `lock_user` 로 그 사람을 잠근다.
 """
 
+from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass
 
 from django.contrib.auth.models import User
-from django.db import transaction
+from django.db import models, transaction
 from django.http import HttpRequest
 from sandcorp_kit.audit.context import audit_context, current_audit_context
 from sandcorp_kit.audit.record import record_change
+from sandcorp_kit.audit.security import deny
 from sandcorp_kit.core.context import current_tenant, with_tenant
-from sandcorp_kit.core.errors import NotFound, NotPermitted
+from sandcorp_kit.core.errors import InvalidArgs, NotFound, NotPermitted
 from sandcorp_kit.core.ids import new_ulid
 from sandcorp_kit.core.models import Membership, Tenant
 from sandcorp_kit.core.principal import SESSION_ISSUER, Principal
+from sandcorp_kit.core.scopes import has_scope
 from sandcorp_kit.core.tenancy import TenantCandidate, session_principal
 from sandcorp_kit.perm.check import require
+from sandcorp_kit.perm.effective import membership_scopes
 from sandcorp_kit.perm.invites import lock_user
 from sandcorp_kit.perm.models import Role, RoleAssignment
-from sandcorp_kit.perm.roles import disable_membership, role_keys
+from sandcorp_kit.perm.roles import (
+    assign_role,
+    disable_membership,
+    role_keys,
+    unassign_role,
+)
 
 from accounts.legal import record_consent
 from stock.models import HomeInfo
 
 OWNER = "owner"
+
+
+class Access(models.TextChoices):
+    """집주인이 아닌 구성원의 권한. 값은 역할 키이고 구성원마다 둘 중 하나만 갖는다."""
+
+    EDIT = "family", "고치기까지"
+    READ = "reader", "읽기만"
+
+
+def access_from(role_keys: Iterable[str]) -> Access:
+    """역할로 본 권한. 집주인은 고치기까지다."""
+    return Access.EDIT if {OWNER, Access.EDIT} & set(role_keys) else Access.READ
+
+
+def access_of(membership_id: int | None) -> Access:
+    if membership_id is None:
+        return Access.READ
+    rows = RoleAssignment.objects.filter(membership_id=membership_id)
+    return access_from(rows.values_list("role__key", flat=True))
+
+
+def check_access(value: str) -> None:
+    if value not in Access.values:
+        said = "권한은 「고치기까지」와 「읽기만」 가운데 하나입니다."
+        raise InvalidArgs(said, fields={"access": [said]})
 
 
 def active_membership(user_pk: int | str) -> Membership | None:
@@ -90,6 +124,7 @@ class Member:
     membership_id: int
     user: User
     is_owner: bool
+    access: Access
 
 
 def members(principal: Principal) -> list[Member]:
@@ -100,13 +135,45 @@ def members(principal: Principal) -> list[Member]:
         .filter(tenant=current_tenant(), status=Membership.Status.ACTIVE)
         .order_by("pk")
     )
-    owners = set(
-        RoleAssignment.objects.filter(membership__in=rows, role__key=OWNER).values_list(
-            "membership_id", flat=True
-        )
-    )
-    found = [Member(row.pk, row.user, row.pk in owners) for row in rows]
+    held: dict[int, set[str]] = {row.pk: set() for row in rows}
+    assigned = RoleAssignment.objects.filter(membership__in=rows)
+    for membership_id, key in assigned.values_list("membership_id", "role__key"):
+        held[membership_id].add(key)
+    found = [
+        Member(row.pk, row.user, OWNER in held[row.pk], access_from(held[row.pk])) for row in rows
+    ]
     return sorted(found, key=lambda member: not member.is_owner)
+
+
+def set_access(principal: Principal, membership_id: int, access: str) -> None:
+    """집주인이 구성원의 권한을 바꾼다(`member.manage`). 웹 세션에서만 — AI 연결로는 안 된다.
+
+    집 잠금을 잡고 바꾼다. 다음 요청부터, 그리고 그 잠금을 기다리던 저장부터 새 권한이다.
+    집주인(자기 자신)의 권한은 바꿀 수 없고, 다른 집의 번호와 나간 사람은 404 다."""
+    if principal.iss != SESSION_ISSUER or principal.membership_id is None:
+        raise NotPermitted("권한 바꾸기는 로그인한 웹에서만 됩니다.")
+    require(principal, "member.manage")
+    check_access(access)
+    tenant = current_tenant()
+    with transaction.atomic():
+        # 잠그는 차례는 사람, 집(`accounts/departure.py`).
+        target = Membership.objects.filter(pk=membership_id, tenant=tenant)
+        if (user_id := target.values_list("user_id", flat=True).first()) is not None:
+            with suppress(User.DoesNotExist):
+                lock_user(user_id)
+        lock_home(tenant.pk)
+        # 기다리는 사이 집주인이 탈퇴해 넘어갔을 수 있다.
+        if not has_scope(membership_scopes(principal.membership_id), "member.manage"):
+            raise deny("member.manage")
+        member = target.filter(status=Membership.Status.ACTIVE).first()
+        if member is None:
+            raise NotFound("멤버십이 없다")
+        if is_owner(member):
+            raise NotPermitted("집주인의 권한은 바꿀 수 없습니다.")
+        assign_role(principal, member.pk, access)
+        for other in Access:
+            if other != access:
+                unassign_role(principal, member.pk, other)
 
 
 def remove_member(principal: Principal, membership_id: int) -> Membership:

@@ -1,14 +1,19 @@
 """시험 도우미: 가짜 인증 서버 하나(웹 로그인과 MCP 토큰)와 MCP 호출."""
 
+import contextvars
 import hashlib
 import hmac
 import json
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from typing import Any
 
+import pytest
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.db import connection, connections
 from django.test import Client
 from sandcorp_kit.auth.testing import FakeIssuer, FakeOidcIssuer
 from sandcorp_kit.core.clock import now
@@ -161,3 +166,56 @@ def web_principal(user: User, membership: Membership | None = None) -> Principal
         scopes=frozenset() if membership is None else membership_scopes(membership.pk),
         display=user.get_username(),
     )
+
+
+# ── PostgreSQL 두 연결의 겹침 ─────────────────────────────────────────────────
+
+
+def _someone_waits_for_a_lock() -> bool:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity"
+            " WHERE datname = current_database() AND wait_event_type = 'Lock')"
+        )
+        return bool(cursor.fetchone()[0])
+
+
+def overlap(
+    monkeypatch: pytest.MonkeyPatch,
+    pause_at: tuple[Any, str],
+    first: Callable[[], Any],
+    second: Callable[[], Any],
+) -> tuple[Any, Any]:
+    """`first` 를 `pause_at` 함수가 끝난 자리(트랜잭션 안)에 세우고, `second` 가 DB 잠금을
+    기다리기 시작한 것을 본 뒤 푼다. 예외는 값으로 돌려준다."""
+    paused, release = threading.Event(), threading.Event()
+    owner, name = pause_at
+    original = getattr(owner, name)
+
+    def pausing(*args: Any, **kwargs: Any) -> Any:
+        value = original(*args, **kwargs)
+        if not paused.is_set():
+            paused.set()
+            assert release.wait(5)
+        return value
+
+    def run(request: Callable[[], Any]) -> Any:
+        try:
+            return request()
+        except Exception as error:
+            return error
+        finally:
+            connections.close_all()
+
+    monkeypatch.setattr(owner, name, pausing)
+    with ThreadPoolExecutor(2) as pool:
+        one = pool.submit(contextvars.copy_context().run, run, first)
+        try:
+            assert paused.wait(5), one.result(0)
+            two = pool.submit(contextvars.copy_context().run, run, second)
+            while not two.done() and not _someone_waits_for_a_lock():
+                pass
+            assert not two.done(), two.result()
+        finally:
+            release.set()
+        return one.result(), two.result()

@@ -19,7 +19,7 @@ make run                  # http://127.0.0.1:8000
 1. AI 앱의 커넥터(원격 MCP) 설정에 `MCP_RESOURCE` 주소(`https://pantry.example.com/mcp`)를 더한다. 집 화면의 「내 AI 연결」에서 복사한다.
 2. 웹과 같은 계정으로 로그인한다. 집이 없으면 도구가 하나도 보이지 않는다.
 
-연결한 AI는 재고·장보기·레시피와 못 먹는 것·먹어도 되는 것·싫어하는 것을 읽고 고친다. 먹어도 되는 것은 사람별로만 적는다.
+연결한 AI는 재고·장보기·레시피와 못 먹는 것·먹어도 되는 것·싫어하는 것을 읽고, 그 사람의 권한만큼 고친다. 먹어도 되는 것은 사람별로만 적는다.
 
 AI 앱은 인증 서버(`OIDC_ISSUER`)의 OAuth 클라이언트로 등록돼 있어야 하고, 액세스 토큰의 `aud` 는 `MCP_RESOURCE` 다.
 
@@ -28,6 +28,16 @@ AI 앱은 인증 서버(`OIDC_ISSUER`)의 OAuth 클라이언트로 등록돼 있
 | `pantry.read` | `get_pantry`, `get_recipe`, `list_changes` |
 | `pantry.write` | `apply_changes`, `finish_shopping`, `undo_change`, `update_home` |
 | `pantry.manage` | 없음 |
+
+`pantry.write` 토큰은 사람별을 고치는 `pantry.diners` 를 함께 갖는다. 토큰이 할 수 있는 것은 그 사람의 권한과 겹치는 만큼이다.
+
+## 권한
+
+| 권한 | 역할 | 고치는 것 |
+| --- | --- | --- |
+| 집주인 | `owner` | 모든 집 자료, 초대·내보내기·권한 바꾸기·집 지우기 |
+| 고치기까지 | `family` | 모든 집 자료 |
+| 읽기만 | `reader` | 사람별(별명·못 먹는 것·먹어도 되는 것·싫어하는 것) |
 
 ## 날마다 도는 일
 

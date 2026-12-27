@@ -4,7 +4,7 @@
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
@@ -15,11 +15,12 @@ from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.errors import Conflict, InvalidArgs, NotFound
 from sandcorp_kit.core.models import TenantScoped
 from sandcorp_kit.core.principal import Principal
+from sandcorp_kit.core.scopes import has_scope
 from sandcorp_kit.perm.check import require
 
-from stock import batches
+from stock import access, batches
 from stock.batches import SHOPPING, STOCK, TARGETS, Draft, Saved, Target, Values
-from stock.models import Amount, Batch, ShoppingItem, StockItem, amount_text
+from stock.models import Amount, Batch, Change, ShoppingItem, StockItem, amount_text
 
 # 다른 종류의 변경도 호출하는 쪽은 여기서 가져간다.
 from stock.records import AddCook as AddCook
@@ -630,6 +631,22 @@ def _take_off_shopping(draft: Draft, changes: Sequence[AnyChange]) -> None:
 # ── 쓰기와 읽기 ──────────────────────────────────────────────────────────────
 
 
+def _only_diners(change: AnyChange) -> bool:
+    if isinstance(change, AddDiner | UpdateDiner | RemoveDiner):
+        return True
+    if not isinstance(change, UpdateHome) or change.diners is None:
+        return False
+    others = (f.name for f in fields(change) if f.name not in ("version", "diners"))
+    return all(getattr(change, name) is None for name in others)
+
+
+def _needed(changes: Sequence[AnyChange]) -> str:
+    """이 변경 목록에 필요한 권한. 사람별만 바꾸면 `access.DINERS`."""
+    if changes and all(map(_only_diners, changes)):
+        return access.DINERS
+    return access.WRITE
+
+
 def apply_changes(
     principal: Principal, changes: Sequence[AnyChange], *, request_key: str = ""
 ) -> Saved:
@@ -640,13 +657,12 @@ def apply_changes(
     MCP 로 들어온 `AddStock` 은 산 것이다: 최근에 들어온 같은 이름이 있으면 거절하고(`separate` 면
     더한다), 저장할 때 장보기의 같은 이름 줄을 뺀다. 웹의 더하기는 사람이 목록을 보고 하므로 둘 다
     하지 않는다."""
-    require(principal, "pantry.write")
     if len(request_key) > MAX_REQUEST_KEY:
         raise InvalidArgs(
             f"요청 키는 {MAX_REQUEST_KEY}자까지입니다.", fields={"request_key": ["too_long"]}
         )
     request_digest = batches.digest(changes) if request_key else ""
-    with batches.writing(principal) as draft:
+    with batches.writing(principal, _needed(changes)) as draft:
         if (first := batches.replay(principal, request_key, request_digest)) is not None:
             return first
         problems: list[Problem] = []
@@ -681,13 +697,29 @@ def apply_changes(
         return draft.commit(request_key=request_key, request_digest=request_digest)
 
 
+def _batch(batch_id: int) -> Batch | None:
+    """이 집의 묶음. 다른 집의 번호는 없는 번호와 같다."""
+    return Batch.objects.filter(pk=batch_id).first() if 0 < batch_id < 2**63 else None
+
+
+def _undo_needs(batch: Batch) -> str:
+    return batches.undo_scope(list(Change.objects.filter(batch=batch)))
+
+
+def may_undo(principal: Principal, batch_id: int) -> bool:
+    """이 사람의 권한으로 되돌릴 수 있는 묶음인가. 뒤에 고쳐 막힌 것은 `history` 가 본다."""
+    require(principal, "pantry.read")
+    batch = _batch(batch_id)
+    return batch is not None and has_scope(principal.scopes, _undo_needs(batch))
+
+
 def undo(principal: Principal, batch_id: int) -> Saved:
     """묶음 하나를 되돌린다. 되돌리기도 묶음이라 다시 되돌릴 수 있다."""
-    require(principal, "pantry.write")
-    with batches.writing(principal) as draft:
-        batch = Batch.objects.filter(pk=batch_id).first() if 0 < batch_id < 2**63 else None
-        if batch is None:
-            raise NotFound("그 묶음이 없습니다.")
+    batch = _batch(batch_id)
+    if batch is None:
+        raise NotFound("그 묶음이 없습니다.")
+    # 묶음의 변경은 저장한 뒤 바뀌지 않는다 — 필요한 권한은 잠그기 전에 정해도 같다.
+    with batches.writing(principal, _undo_needs(batch)) as draft:
         batches.revert(draft, batch)
         return draft.commit(undoes=batch)
 
@@ -710,8 +742,7 @@ def stands(principal: Principal, batch_id: int) -> bool:
 
 def check_shopping(principal: Principal, item_id: str, checked: bool) -> dict[str, object]:
     """체크하거나 해제한다. 뒤집지 않고 받은 값을 남긴다. 묶음이 아니고 버전도 그대로다."""
-    require(principal, "pantry.write")
-    with batches.writing(principal) as draft:
+    with batches.writing(principal, access.WRITE) as draft:
         try:
             line = _line(draft, item_id, None)
         except _Wrong:
@@ -734,8 +765,7 @@ class Finished:
 
 def finish_shopping(principal: Principal) -> Finished:
     """체크한 줄을 한 묶음으로 옮긴다. 식재료는 재고에 들이고, 모두 목록에서 뺀다."""
-    require(principal, "pantry.write")
-    with batches.writing(principal) as draft:
+    with batches.writing(principal, access.WRITE) as draft:
         lines = ShoppingItem.objects.select_for_update().filter(checked=True).order_by("pk")
         today = localdate(now())
         stocked: list[StockItem] = []

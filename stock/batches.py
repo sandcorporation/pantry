@@ -24,6 +24,7 @@ from sandcorp_kit.core.models import TenantScoped
 from sandcorp_kit.core.principal import Principal
 
 from accounts.homes import lock_home
+from stock import access
 from stock.models import Batch, Change, CookLog, HomeInfo, Recipe, ShoppingItem, StockItem
 
 type Values = dict[str, Any]
@@ -221,10 +222,13 @@ class Draft:
 
 
 @contextmanager
-def writing(principal: Principal) -> Iterator[Draft]:
-    """쓰기 하나의 트랜잭션. 집 잠금을 먼저 잡는다. 예외가 나가면 아무것도 남지 않는다."""
+def writing(principal: Principal, needs: str) -> Iterator[Draft]:
+    """쓰기 하나의 트랜잭션. 집 잠금을 먼저 잡고 `needs` 권한을 본다.
+
+    예외가 나가면 아무것도 남지 않는다."""
     with transaction.atomic():
         lock_home(current_tenant().pk)
+        access.require_now(principal, needs)
         yield Draft(principal)
 
 
@@ -278,6 +282,24 @@ def replay(principal: Principal, request_key: str, request_digest: str) -> Saved
 
 
 # ── 되돌리기 ─────────────────────────────────────────────────────────────────
+
+
+def _only_diners_differ(change: Change) -> bool:
+    before, after = change.before, change.after
+    if change.target != HOME.key or before is None or after is None:
+        return False
+    # 칸이 생기기 전의 묶음에는 `diners` 가 없다.
+    if "diners" not in before or "diners" not in after:
+        return False
+    names = (before.keys() | after.keys()) - {"version"}
+    return {name for name in names if before.get(name) != after.get(name)} == {"diners"}
+
+
+def undo_scope(changes: Sequence[Change]) -> str:
+    """이 묶음을 되돌리는 데 필요한 권한."""
+    if changes and all(_only_diners_differ(change) for change in changes):
+        return access.DINERS
+    return access.WRITE
 
 
 class UndoBlocked(Conflict):

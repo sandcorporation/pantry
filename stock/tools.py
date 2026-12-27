@@ -13,8 +13,9 @@ from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.errors import NotFound
 from sandcorp_kit.mcp.registry import ToolContext, tool
 
+from accounts.homes import access_of
 from accounts.names import GONE
-from stock import history, records, services
+from stock import access, history, records, services
 from stock import steps as recipe_steps
 from stock.batches import COOK, HOME, RECIPE, Saved, UndoBlocked
 from stock.tool_inputs import (
@@ -71,7 +72,14 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
     인분으로 나눈 값(반올림)이고 재료가 없거나 모두 비었으면 null 이다. kcal_incomplete 가 true 면
     빈 재료가 섞여 아는 것만 더한 값이라 실제는 그 이상이다(kcal_per_serving 이 null 이면 false).
     diners 의 사람마다 `can_eat`(먹어도 되는 것)이 늘 있고, 그 사람의 cannot_eat 보다 먼저다.
-    `today` 는 한국 날짜다."""
+    `today` 는 한국 날짜다.
+
+    access 는 말하는 사람의 권한이다. `permission` 은 「고치기까지」 또는 「읽기만」,
+    `can_edit` 은 이 연결로 재고·장보기·레시피·해 먹은 기록·집 정보를 고칠 수 있는지,
+    `can_edit_diners` 는 이 연결로 home.diners(사람별)를 고칠 수 있는지다.
+    permission 이 「고치기까지」인데 can_edit 이 false 거나 can_edit_diners 가 false 면 이 AI 연결이
+    읽기만 받은 것이다 — 집주인에게 부탁하라고 하지 말고 Pantry 를 쓰기까지 허락해 다시
+    연결하라고 알린다."""
     args.checked()
     who = context.principal
     today = localdate(now())
@@ -80,6 +88,11 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
     cooked = records.list_cooked(who, since=today - timedelta(days=COOKED_DAYS))
     return {
         "today": today.isoformat(),
+        "access": {
+            "permission": access_of(who.membership_id).label,
+            "can_edit": access.can_edit(who),
+            "can_edit_diners": access.can_edit_diners(who),
+        },
         "home": home,
         "stock": [services.stock_row(item) for item in services.list_stock(who)],
         "recent": [services.stock_row(item) for item in services.list_recent_stock(who)],
@@ -127,7 +140,8 @@ def list_changes(context: ToolContext, args: ListChangesArgs) -> dict[str, objec
     """최근 묶음(한 번에 저장된 변경)을 최근 것부터 읽는다.
 
     `undoable` 이면 undo_change 로 되돌릴 수 있다. 아니면 `reason` 이 까닭이고 `first` 는 먼저
-    되돌릴 묶음 번호다. `undone` 은 이미 되돌린 묶음, `undoes` 는 그 묶음이 되돌린 묶음이다."""
+    되돌릴 묶음 번호다. `undone` 은 이미 되돌린 묶음, `undoes` 는 그 묶음이 되돌린 묶음이다.
+    `undoable` 은 되돌릴 권한까지 본 값이다 — 「읽기만」은 사람별만 바뀐 묶음만 되돌린다."""
     args.checked()
     return {
         "batches": [
@@ -193,9 +207,11 @@ def finish_shopping(context: ToolContext, args: NoArgs) -> dict[str, object]:
     return {"batch": done.batch, "stocked": list(done.stocked), "dropped": list(done.dropped)}
 
 
-@tool(name="undo_change", scope="pantry.write", args=UndoChangeArgs)
+@tool(name="undo_change", scope=access.DINERS, args=UndoChangeArgs)
 def undo_change(context: ToolContext, args: UndoChangeArgs) -> dict[str, object]:
     """묶음 하나를 되돌린다. 뒤에 같은 줄을 고친 묶음이 있으면 먼저 되돌릴 번호를 알려 준다.
+
+    권한이 「읽기만」인 사람은 사람별(home.diners)만 바뀐 묶음만 되돌릴 수 있다.
 
     답의 `kept` 는 같은 이름의 장보기 줄이 이미 있어 되살리지 않고 있는 줄을 둔 이름이다(다른 도구의
     답에서는 늘 비어 있다)."""
@@ -208,9 +224,12 @@ def undo_change(context: ToolContext, args: UndoChangeArgs) -> dict[str, object]
     return _saved(saved)
 
 
-@tool(name="update_home", scope="pantry.write", args=UpdateHomeArgs)
+@tool(name="update_home", scope=access.DINERS, args=UpdateHomeArgs)
 def update_home(context: ToolContext, args: UpdateHomeArgs) -> dict[str, object]:
     """집 정보를 고친다. 보낸 칸만 바뀌고 목록은 전체를 바꾼다.
+
+    권한이 「읽기만」인 사람은 `version` 과 `diners` 만 보낸다. 다른 칸이 하나라도 있으면 아무것도
+    저장하지 않는다.
 
     `cannot_eat`·`dislikes` 는 모두의 것, `diners` 는 사람별(별명·못 먹는 것·먹어도 되는 것·싫어하는
     것)이다.
