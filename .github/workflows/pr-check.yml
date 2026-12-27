@@ -46,7 +46,7 @@ jobs:
     timeout-minutes: 10
     env:
       TEST_CPU_LIMIT: "1.5"
-      DB_PORT: "45432"
+      DB_PORT: "15432"
       DB_PASSWORD: local-only
     steps:
       # 첫 단계에서 DB 를 띄워 설치와 겹친다. 스크립트가 필요해 체크아웃이 먼저다.

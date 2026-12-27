@@ -14,7 +14,8 @@ sql() { docker exec -i "$name" psql -q -v ON_ERROR_STOP=1 -U pantry "$@"; }
 
 case "${1:-}" in
   start)
-    (docker run -d --name "$name" --tmpfs /var/lib/postgresql -p 45432:5432 \
+    # 32768 이상은 리눅스가 바깥 연결의 출발 포트로 나눠 줘서, 내려받는 동안 겹치면 컨테이너가 뜨지 못한다.
+    (docker run -d --name "$name" --tmpfs /var/lib/postgresql -p 15432:5432 \
       -e POSTGRES_USER=pantry -e POSTGRES_PASSWORD=local-only -e POSTGRES_DB=pantry \
       "$image" -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c jit=off \
       >"$log" 2>&1 &)
