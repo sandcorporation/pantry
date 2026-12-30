@@ -27,7 +27,9 @@ def owner() -> User:
 
 def add_meal(owner: User, name: str) -> int:
     with at_home(owner) as principal:
-        saved = services.apply_changes(principal, [meals.AddMeal(name=name, ingredients=[], steps=[])])
+        saved = services.apply_changes(
+            principal, [meals.AddMeal(name=name, ingredients=[], steps=[])]
+        )
     return int(saved.changes[0].id)
 
 
