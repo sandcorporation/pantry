@@ -1,0 +1,1 @@
+<ul class="sc-list pt-ingredients">{% for line in lines %}<li class="pt-ingredient"><span>{{ line.name }}</span><span>{{ line.amount }}</span><span>{% if line.kcal is not None %}{{ line.kcal }}kcal{% endif %}</span>{% if line.stocked %}{% include "web/_stocked.html" with stocked=line.stocked %}{% endif %}</li>{% endfor %}</ul>

@@ -136,6 +136,26 @@ textarea.sc-input { resize: vertical; line-height: 1.55; }
 .pt-cook-head { font-weight: 700; color: var(--color-ink); }
 .pt-cook-in { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-ink); }
 .pt-cook-text { white-space: pre-line; }
+
+/* 식단: 날짜 안에서 끼니 이름이 왼쪽 칸 */
+.pt-days { display: grid; gap: var(--space-6); }
+.pt-slot { display: grid; grid-template-columns: 4rem minmax(0, 1fr); border-bottom: 1px solid var(--color-line); }
+.pt-slot-name { padding-top: 1rem; font-size: 0.8125rem; font-weight: 600; color: var(--color-muted); }
+.pt-slot .sc-list, .pt-plain .sc-list { border-top: 0; }
+.pt-slot .sc-list > li:last-child { border-bottom: 0; }
+.sc-list > li.pt-dish { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-3); padding: 0; }
+.sc-list > li.pt-past { flex-wrap: wrap; gap: 0; padding-bottom: var(--space-3); }
+.pt-past .pt-row { flex-basis: 100%; }
+.pt-dish .pt-row { min-height: 56px; flex-wrap: wrap; }
+.pt-dish .pt-row-name { flex: 0 1 auto; }
+.pt-ingredient .pt-stock { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); text-align: left; font-size: 0.8125rem; color: var(--color-muted); }
+.pt-ingredient .pt-stock > span:not(.sc-badge) { text-align: left; font-size: inherit; color: inherit; }
+.pt-stock b { color: var(--color-text); font-weight: 600; }
+.pt-two .sc-btn { flex: 1 1 0; padding-inline: var(--space-2); white-space: nowrap; }
+@media (max-width: 720px) {
+  .pt-slot { grid-template-columns: 3.25rem minmax(0, 1fr); }
+  .sc-page-head.pt-meal-head > div { flex: 1 0 100%; }
+}
 .pt-ingrs { display: grid; gap: var(--space-2); }
 .pt-ingr { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 4.5rem 44px; gap: var(--space-2); }
 .pt-ingr .sc-input { min-width: 0; padding-inline: .5rem; }

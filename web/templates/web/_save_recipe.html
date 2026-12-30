@@ -1,0 +1,22 @@
+<div class="sc-drawer-body">
+  {# 입력 칸의 Enter 는 첫 제출 단추를 누른다. 막힌 단추를 앞에 두면 어느 쪽도 눌리지 않는다. #}
+  {% if drawer.source %}<button disabled hidden></button>{% endif %}
+  {% if drawer.form.failure %}<div class="sc-alert sc-alert--error" role="alert" tabindex="-1" autofocus>{{ drawer.form.failure }}</div>{% endif %}
+  <input type="hidden" name="version" value="{{ drawer.form.version }}">
+  <input type="hidden" name="request_key" value="{{ request_key }}">
+  {% if drawer.form.confirmed %}<input type="hidden" name="confirmed_version" value="{{ drawer.form.confirmed }}">{% endif %}
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-name">레시피 이름</label>
+    <input class="sc-input" id="f-name" name="name" value="{{ drawer.form.name }}" maxlength="50" autocomplete="off"{% if drawer.form.name_error %} aria-invalid="true" aria-describedby="e-name" autofocus{% endif %}>
+    {% if drawer.form.name_error %}<span class="sc-field-error" id="e-name" role="alert">{{ drawer.form.name_error }}</span>{% endif %}
+  </div>
+  {% if drawer.source %}<dl class="pt-dl"><div><dt>원래 레시피</dt><dd>{{ drawer.source.name }}</dd></div></dl>{% endif %}
+</div>
+{% if drawer.source %}
+  <div class="sc-drawer-foot pt-two">
+    <button class="sc-btn sc-btn--secondary" name="to" value="old">{% if drawer.form.confirmed %}그래도 바꾸기{% else %}원래 레시피 바꾸기{% endif %}</button>
+    <button class="sc-btn sc-btn--secondary" name="to" value="new">새 레시피로 저장</button>
+  </div>
+{% else %}
+  <div class="sc-drawer-foot"><button class="sc-btn" name="to" value="new">새 레시피로 저장</button></div>
+{% endif %}

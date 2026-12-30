@@ -16,11 +16,12 @@ from sandcorp_kit.core.models import Membership, Tenant
 from accounts import homes, invites
 from accounts.identity import find_or_create_user
 from config.tests.support import at_home, join
-from stock import access, records, services
+from stock import access, meals, records, services
 from stock.models import (
     Batch,
     CookLog,
     HomeInfo,
+    Meal,
     MealCheck,
     Recipe,
     ShoppingItem,
@@ -44,6 +45,9 @@ EDITING = {
     "save-recipe",
     "save-recipe-before",
     "delete-recipe",
+    "delete-meal",
+    "meal-anytime",
+    "save-meal-recipe",
     "edit-home",
     "undo",
 }
@@ -85,6 +89,7 @@ class House:
     line: str
     checked: str
     recipe: str
+    meal: str
     mixed: int
 
 
@@ -111,6 +116,7 @@ def house() -> House:
                 services.AddRecipe("된장찌개", 2),
                 services.AddCook("된장찌개"),
                 services.UpdateHome(1, diners=[ME]),
+                meals.AddMeal(name="카레"),
             ],
         )
         lines = [c.id for c in saved.changes if c.target == "shopping"]
@@ -118,7 +124,15 @@ def house() -> House:
     ids = {change.target: change.id for change in saved.changes}
     assert saved.batch is not None
     return House(
-        owner, family, reader, ids["stock"], lines[0], lines[1], ids["recipe"], saved.batch
+        owner,
+        family,
+        reader,
+        ids["stock"],
+        lines[0],
+        lines[1],
+        ids["recipe"],
+        ids["meal"],
+        saved.batch,
     )
 
 
@@ -129,7 +143,7 @@ def set_access(house: House, who: Person, value: str) -> None:
 
 
 def state() -> list[object]:
-    models = (StockItem, ShoppingItem, MealCheck, CookLog, Recipe, HomeInfo, Batch)
+    models = (StockItem, ShoppingItem, MealCheck, CookLog, Recipe, Meal, HomeInfo, Batch)
     tenant = Tenant.objects.get()
     with with_tenant(tenant):
         held: list[object] = [list(model.objects.order_by("pk").values()) for model in models]
@@ -161,6 +175,9 @@ def editing(house: House) -> dict[str, tuple[str, dict[str, str]]]:
         "save-recipe": (f"/recipes/{house.recipe}/save-lines/", recipe),
         "save-recipe-before": (f"/recipes/{house.recipe}/save/", recipe),
         "delete-recipe": (f"/recipes/{house.recipe}/delete/", {"version": "1"}),
+        "delete-meal": (f"/meals/{house.meal}/delete/", {"version": "1", "request_key": "k-gone"}),
+        "meal-anytime": (f"/meals/{house.meal}/anytime/", {"version": "1", "request_key": "k-any"}),
+        "save-meal-recipe": (f"/meals/{house.meal}/save-recipe/", recipe | {"to": "new"}),
         "edit-home": ("/house/edit/", info),
         "undo": (f"/undo/{house.mixed}/", {}),
     }
@@ -195,10 +212,18 @@ def test_a_reader_is_refused_at_every_editing_address(house: House, name: str) -
 
 @pytest.mark.parametrize(
     "url",
-    ["/add/", "/stock/{stock}/", "/shopping/{line}/", "/recipes/{recipe}/edit/", "/house/edit/"],
+    [
+        "/add/",
+        "/stock/{stock}/",
+        "/shopping/{line}/",
+        "/recipes/{recipe}/edit/",
+        "/meals/{meal}/save-recipe/",
+        "/house/edit/",
+    ],
 )
 def test_a_reader_opening_an_edit_address_sees_no_form(house: House, url: str) -> None:
-    address = url.format(stock=house.stock, line=house.line, recipe=house.recipe)
+    ids = {"stock": house.stock, "line": house.line, "recipe": house.recipe, "meal": house.meal}
+    address = url.format(**ids)
 
     assert_refused(house.reader.web.get(address))
     assert house.family.web.get(address).status_code == 200
@@ -248,6 +273,7 @@ def screens(house: House) -> list[str]:
         "/",
         "/shopping/",
         "/meals/",
+        f"/meals/{house.meal}/",
         "/recipes/",
         f"/recipes/{house.recipe}/",
         "/log/",
@@ -272,6 +298,7 @@ def test_the_family_screens_keep_their_controls(house: House) -> None:
         "/": ({"add", "edit-stock"}, set()),
         "/shopping/": ({"edit-shopping"}, {"shopping", "check-shopping", "finish-shopping"}),
         f"/recipes/{house.recipe}/": ({"edit-recipe"}, {"delete-recipe"}),
+        f"/meals/{house.meal}/": ({"save-meal-recipe"}, {"delete-meal"}),
         "/log/changes/": (set(), {"undo"}),
         "/house/": ({"edit-home", "add-diner", "edit-diner"}, set()),
     }

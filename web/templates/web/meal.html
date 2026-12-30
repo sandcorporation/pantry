@@ -5,6 +5,33 @@
   <header class="sc-page-head"><div><h1 class="sc-page-head-title">식단</h1></div></header>
   <div class="pt-empty"><p>없는 요리입니다</p><a href="{% url 'meals' %}">식단</a></div>
 {% else %}
-  <header class="sc-page-head"><div><h1 class="sc-page-head-title">{{ meal.name }}</h1></div></header>
+  <nav aria-label="이동 경로"><ol class="sc-topbar-crumbs"><li><a class="pt-crumb" href="{% url 'meals' %}">식단</a></li><li><span aria-current="page">{{ meal.name }}</span></li></ol></nav>
+  <header class="sc-page-head pt-meal-head">
+    <div>
+      <h1 class="sc-page-head-title">{{ meal.name }}</h1>
+      <p class="sc-page-head-sub">{{ when }} · {% include "web/_servings.html" with recipe=meal %}{% if recipe %} · <a href="{% url 'recipe' recipe.pk %}">레시피 {{ recipe.name }}</a>{% endif %}</p>
+    </div>
+    {% if can_edit %}<div class="sc-page-head-actions">
+      {% if left %}
+        <form method="post" action="{% url 'delete-meal' meal.pk %}">
+          {% csrf_token %}<input type="hidden" name="version" value="{{ meal.version }}"><input type="hidden" name="request_key" value="{{ request_key }}">
+          <button class="sc-btn sc-btn--secondary sc-btn--sm">지우기</button>
+        </form>
+        {% block meal_edit %}{% endblock %}
+      {% endif %}
+      <a class="sc-btn sc-btn--secondary sc-btn--sm" id="save-recipe" href="{% url 'save-meal-recipe' meal.pk %}"{% if notice.focus == 'save-recipe' %} autofocus{% endif %}>{% if left %}레시피에도 저장{% else %}레시피로 저장{% endif %}</a>
+      {% if left %}{% block meal_done %}{% endblock %}{% endif %}
+    </div>{% endif %}
+  </header>
+  <div class="pt-pair">
+    <section>
+      <div class="sc-section-head"><h2 class="pt-h2">재료</h2></div>
+      {% include "web/_ingredients.html" %}
+    </section>
+    <section>
+      <div class="sc-section-head"><h2 class="pt-h2">순서</h2></div>
+      {% include "web/_steps.html" %}
+    </section>
+  </div>
 {% endif %}
 {% endblock %}
