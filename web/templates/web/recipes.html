@@ -8,7 +8,7 @@
   </div>
 </header>
 {% if recipes %}
-  <ul class="sc-list pt-read pt-flush">
+  <ul class="sc-list pt-flush">
     {% for recipe in recipes %}<li class="pt-li"><a class="pt-row" href="{% url 'recipe' recipe.pk %}"><span class="pt-row-name"><b>{{ recipe.name }}</b></span><span class="sc-list-meta">{% include "web/_servings.html" %}</span></a></li>{% endfor %}
   </ul>
 {% else %}

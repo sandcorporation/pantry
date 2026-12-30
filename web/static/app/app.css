@@ -186,7 +186,6 @@ textarea.sc-input { resize: vertical; line-height: 1.55; }
   .pt-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: var(--space-7); }
   .pt-dock .sc-savebar { padding-inline: max(var(--gutter), calc((100% - 72rem) / 2 + var(--gutter))); }
   #finish .sc-savebar { justify-content: flex-start; gap: var(--space-5); }
-  .pt-read { max-width: 48rem; }
 }
 @media (min-width: 1181px) {
   .pt-shelves .sc-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }

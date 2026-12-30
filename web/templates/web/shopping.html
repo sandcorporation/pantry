@@ -9,7 +9,7 @@
   </div>
 </header>
 {% if done %}
-  <section class="sc-panel pt-read" aria-labelledby="done-h">
+  <section class="sc-panel" aria-labelledby="done-h">
     <div class="sc-panel-section">
       <h2 class="sc-panel-title" id="done-h" tabindex="-1"{% if done.fresh %} autofocus{% endif %}>{% if done.stocked %}재고에 {{ done.stocked|length }}가지 넣음{% else %}목록에서 뺌{% endif %}</h2>
       {% if done.say %}<span class="sc-visually-hidden" data-say="live">{{ done.say }}</span>{% endif %}
@@ -32,7 +32,7 @@
   </section>
 {% endif %}
 {% if can_edit %}
-<form class="pt-quick pt-read" method="post" action="{% url 'shopping' %}" novalidate>
+<form class="pt-quick" method="post" action="{% url 'shopping' %}" novalidate>
   {% csrf_token %}<input type="hidden" name="request_key" value="{{ quick.request_key }}">
   <label class="sc-visually-hidden" for="quick-name">살 것</label>
   <input class="sc-input" id="quick-name" name="name" value="{{ quick.name }}" placeholder="살 것" maxlength="50" autocomplete="off" enterkeyhint="done"{% if quick.errors %} aria-invalid="true" aria-describedby="e-quick"{% endif %}{% if quick.errors or notice.focus == 'quick-name' %} autofocus{% endif %}>
@@ -42,7 +42,7 @@
 </form>
 {% endif %}
 {% if total %}
-  <div class="pt-lines pt-read">
+  <div class="pt-lines">
     {% for group in groups %}
       <section class="pt-shelf" aria-label="{{ group.title }}">
         <div class="sc-section-head"><h2 class="pt-h2">{{ group.title }} <span class="pt-count">{{ group.rows|length }}</span></h2></div>
