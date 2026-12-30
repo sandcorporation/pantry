@@ -4,7 +4,7 @@
 {% include "web/_log_tabs.html" %}
 {% if rows %}
   <ul class="sc-list pt-flush">
-    {% for row, day in rows %}<li class="pt-cooked"><div><b class="sc-list-title">{{ row.menu }}</b><p>{{ row.note }}</p></div><span class="sc-list-meta">{{ day }}</span></li>{% endfor %}
+    {% for row, day, planned in rows %}<li class="pt-cooked"><div><b class="sc-list-title">{{ row.menu }}</b><p>{{ row.note }}</p>{% if planned %}<a href="{% url 'made' row.pk %}" aria-label="{{ row.menu }} 만든 법">만든 법</a>{% endif %}</div><span class="sc-list-meta">{{ day }}</span></li>{% endfor %}
   </ul>
 {% else %}
   <div class="pt-empty"><p>기록이 없습니다</p></div>

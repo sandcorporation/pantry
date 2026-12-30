@@ -1,6 +1,6 @@
 from django.urls import path
 
-from web import house, invites, log, meals, recipes, shopping, stock, views, webhooks
+from web import done, house, how, invites, log, meals, recipes, shopping, stock, views, webhooks
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -12,6 +12,7 @@ urlpatterns = [
     path("meals/<int:meal_id>/delete/", meals.delete, name="delete-meal"),
     path("meals/<int:meal_id>/anytime/", meals.anytime, name="meal-anytime"),
     path("meals/<int:meal_id>/save-recipe/", meals.save_recipe, name="save-meal-recipe"),
+    path("meals/<int:meal_id>/done/", done.done, name="meal-done"),
     path("shopping/", shopping.index, name="shopping"),
     path("shopping/finish/", shopping.finish, name="finish-shopping"),
     path("shopping/done/close/", shopping.close_done, name="close-done"),
@@ -31,6 +32,8 @@ urlpatterns = [
     path("recipes/<int:recipe_id>/delete/", recipes.delete, name="delete-recipe"),
     path("log/", log.cooked, name="log"),
     path("log/changes/", log.changes, name="log-changes"),
+    path("log/<int:cook_id>/", how.made, name="made"),
+    path("log/<int:cook_id>/save-recipe/", how.save_recipe, name="save-made-recipe"),
     path("house/", house.show, name="house"),
     path("house/edit/", house.edit, name="edit-home"),
     path("house/diners/new/", house.add_diner, name="add-diner"),

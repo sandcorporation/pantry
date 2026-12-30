@@ -16,7 +16,7 @@ from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.context import current_tenant, current_tenant_or_none
 from sandcorp_kit.perm.check import current_principal
 
-from stock import access, history, records
+from stock import access, completion, history, records
 from stock.batches import COOK, HOME, MEAL, RECIPE, SHOPPING, STOCK, RowChange
 from stock.history import Entry
 from stock.kcal import PerServing
@@ -156,6 +156,9 @@ def _edited(target: str, before: Row, after: Row) -> list[Part]:
         if before["steps"] != after["steps"]:
             parts.append((None, "순서 고침"))
     elif target == MEAL.key:
+        if before["status"] != after["status"]:
+            done = after["status"] == Meal.Status.DONE
+            parts.append((None, "식단 완료" if done else "식단으로 돌아옴"))
         pairs.append((before["name"], after["name"]))
         pairs.append((_when(before), _when(after)))
         pairs.append((f"{before['servings']}인분", f"{after['servings']}인분"))
@@ -278,6 +281,11 @@ def _moved_to_anytime(change: RowChange) -> bool:
     return all(before[key] == after[key] for key in before.keys() - moved)
 
 
+def _status_changed(change: RowChange) -> bool:
+    before, after = change.before, change.after
+    return before is not None and after is not None and before["status"] != after["status"]
+
+
 def _meals_title(changes: Sequence[RowChange]) -> str:
     """식단 요리만 바꾼 묶음."""
     first = changes[0]
@@ -384,11 +392,15 @@ def _item(entry: Entry, later: dict[int, Item]) -> Item:
         for c in changes
         if c.target == STOCK.key and c.before is None and c.after is not None
     }
+    lines = [line for change in changes for line in _lines(change, undo, replaced)]
+    if any(c.target == MEAL.key and _status_changed(c) for c in changes):
+        # 양이 그대로인 재고는 「쓴 적 있음」만 바뀌어 보일 전후가 없다.
+        lines = [line for line in lines if line.parts]
     return Item(
         entry=entry,
         time=localtime(entry.at).strftime("%H:%M"),
         title=f"되돌림: {title}" if undo else title,
-        lines=tuple(line for change in changes for line in _lines(change, undo, replaced)),
+        lines=tuple(lines),
         first=later.get(entry.first[0]) if entry.first else None,
     )
 
@@ -402,8 +414,11 @@ def _page(request: HttpRequest, template: str, context: dict[str, object]) -> Ht
 def cooked(request: HttpRequest) -> HttpResponse:
     if current_tenant_or_none() is None:
         return redirect("home")
-    cooked_rows = records.list_cooked(current_principal(request))
-    rows = [(row, day_name(row.cooked_on)) for row in cooked_rows]
+    principal = current_principal(request)
+    cooked_rows = records.list_cooked(principal)
+    # 식단에서 온 기록만 「만든 법」이 있다.
+    planned = completion.meals_of_cooks(principal, [row.pk for row in cooked_rows])
+    rows = [(row, day_name(row.cooked_on), row.pk in planned) for row in cooked_rows]
     return _page(request, "web/log_cooked.html", {"tab": "cooked", "rows": rows})
 
 

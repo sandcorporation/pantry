@@ -1,0 +1,30 @@
+{% extends "web/base.html" %}
+{% block title %}{% if cook %}{{ cook.menu }}{% else %}기록{% endif %} · Pantry{% endblock %}
+{% block main %}
+{% if not cook %}
+  <header class="sc-page-head"><div><h1 class="sc-page-head-title">기록</h1></div></header>
+  <div class="pt-empty"><p>없는 기록입니다</p><a href="{% url 'log' %}">기록</a></div>
+{% else %}
+  <nav aria-label="이동 경로"><ol class="sc-topbar-crumbs"><li><a class="pt-crumb" href="{% url 'log' %}">기록</a></li><li><span aria-current="page">{{ cook.menu }}</span></li></ol></nav>
+  <header class="sc-page-head">
+    <div>
+      <h1 class="sc-page-head-title">{{ cook.menu }}</h1>
+      <p class="sc-page-head-sub">{{ day }} 해 먹음 · {% include "web/_servings.html" with recipe=meal %}</p>
+    </div>
+    {% if can_edit %}<div class="sc-page-head-actions">
+      <a class="sc-btn sc-btn--secondary sc-btn--sm" id="save-recipe" href="{% url 'save-made-recipe' cook.pk %}"{% if notice.focus == 'save-recipe' %} autofocus{% endif %}>레시피로 저장</a>
+    </div>{% endif %}
+  </header>
+  {% if cook.note %}<p>{{ cook.note }}</p>{% endif %}
+  <div class="pt-pair">
+    <section>
+      <div class="sc-section-head"><h2 class="pt-h2">재료</h2></div>
+      {% include "web/_ingredients.html" %}
+    </section>
+    <section>
+      <div class="sc-section-head"><h2 class="pt-h2">순서</h2></div>
+      {% include "web/_steps.html" %}
+    </section>
+  </div>
+{% endif %}
+{% endblock %}

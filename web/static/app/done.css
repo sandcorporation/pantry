@@ -1,0 +1,19 @@
+/* 완료 확인의 재고 줄 */
+.pt-cuts { border-top: 1px solid var(--color-line-strong); }
+.pt-cut { display: grid; gap: var(--space-2); padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line); }
+.pt-cut-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); font-size: var(--text-base); color: var(--color-ink); }
+.pt-cut-head > span { text-align: right; font-variant-numeric: tabular-nums; }
+.pt-cut-note { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.pt-cut-note:empty { display: none; }
+.pt-cut-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.pt-cut-set .pt-step { flex: 1; min-width: 0; margin: 0; align-items: center; }
+.pt-cut-set .pt-step .sc-input { max-width: 6rem; padding-inline: .5rem; text-align: center; }
+.pt-cut-set .pt-seg { flex: 1; }
+.pt-cut-set .pt-tick { flex-shrink: 0; margin-left: auto; }
+.pt-cut-set:has(.pt-tick input:checked) .sc-input,
+.pt-cut-set:has(.pt-tick input:checked) .pt-step > span { color: var(--color-muted); }
+.pt-cut-set:has(.pt-tick input:checked) .pt-seg label:has(:checked) { background: var(--color-tint); color: var(--color-muted); font-weight: 400; }
+.pt-of { align-self: center; white-space: nowrap; }
+#rest-out:empty { display: none; }
+/* 스크립트가 없으면 서랍이 모달이 아니라 아래 메뉴가 저장 단추를 덮는다. */
+.sc-drawer:has([data-done]) { z-index: 7; }

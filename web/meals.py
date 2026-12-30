@@ -3,7 +3,7 @@
 쓰기는 `stock.services.apply_changes` 를, 모자란 재료의 셈은 `stock.meal_shopping.tally` 를 부른다.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -24,7 +24,7 @@ from sandcorp_kit.core.errors import Conflict, NotFound
 from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.perm.check import current_principal
 
-from stock import meal_shopping, meals, records, services, shortage, steps
+from stock import completion, meal_shopping, meals, records, services, shortage, steps
 from stock.batches import Saved
 from stock.models import Amount, Meal
 from stock.portion import number_text
@@ -239,6 +239,7 @@ def _page(
         "steps": [steps.shown(step) for step in meal.steps],
         "drawer": drawer,
         "request_key": uuid4().hex,
+        "cook": completion.cooks_of_meals(principal, [meal]).get(meal.pk),
     }
     return _render(request, "web/meal.html", context, status)
 
@@ -338,10 +339,19 @@ class SaveForm:
     failure: str = ""
 
 
+@dataclass(frozen=True)
+class Under:
+    """「레시피로 저장」 서랍 아래의 화면. 닫거나 저장하면 `url` 의 저장 단추로 간다."""
+
+    url: str
+    show: Callable[[Mapping[str, object], int], HttpResponse]
+
+
 def _save_drawer(
     request: HttpRequest,
     principal: Principal,
     meal: Meal,
+    under: Under,
     form: SaveForm,
     status: int = 200,
 ) -> HttpResponse:
@@ -350,12 +360,12 @@ def _save_drawer(
         "body": "web/_save_recipe.html",
         "focus_title": not (form.name_error or form.failure or form.confirmed),
         "title": "레시피로 저장" if done else "레시피에도 저장",
-        "action": reverse("save-meal-recipe", args=[meal.pk]),
-        "close": f"{reverse('meal', args=[meal.pk])}#{SAVE_BUTTON}",
+        "action": request.path,
+        "close": f"{under.url}#{SAVE_BUTTON}",
         "form": form,
         "source": meals.source_recipe(principal, meal),
     }
-    return _page(request, principal, meal, drawer, status)
+    return under.show(drawer, status)
 
 
 def _confirmed_version(problems: Sequence[services.Problem]) -> int | None:
@@ -380,10 +390,21 @@ def save_recipe(request: HttpRequest, meal_id: int) -> HttpResponse:
         meal = meals.get_meal(principal, meal_id)
     except NotFound:
         return _gone(request)
+    under = Under(
+        reverse("meal", args=[meal.pk]),
+        lambda drawer, status: _page(request, principal, meal, drawer, status),
+    )
+    return save_as_recipe(request, principal, meal, under)
+
+
+def save_as_recipe(
+    request: HttpRequest, principal: Principal, meal: Meal, under: Under
+) -> HttpResponse:
+    """요리 상세와 「만든 법」에서 같이 쓴다."""
     to = request.POST.get("to", "")
     name = request.POST.get("name", meal.name)
     if request.method == "GET" or to not in ("old", "new"):
-        return _save_drawer(request, principal, meal, SaveForm(name, meal.version))
+        return _save_drawer(request, principal, meal, under, SaveForm(name, meal.version))
 
     confirmed = _version(request, "confirmed_version") or None
     version = _version(request)
@@ -397,11 +418,11 @@ def save_recipe(request: HttpRequest, meal_id: int) -> HttpResponse:
     except services.ChangesConflict as error:
         if any(problem.field == "version" for problem in error.problems):
             tell(request, CHANGED_ELSEWHERE, error=True)
-            return redirect("meal", meal.pk)
+            return redirect(under.url)
         newest = _confirmed_version(error.problems)
         failure = CONFIRM_RECIPE if newest else error.problems[0].reason
         form = SaveForm(name, version, newest, failure=failure)
-        return _save_drawer(request, principal, meal, form, 409)
+        return _save_drawer(request, principal, meal, under, form, 409)
     except services.ChangesRejected as error:
         if _missing(error):
             return _gone(request)
@@ -410,17 +431,17 @@ def save_recipe(request: HttpRequest, meal_id: int) -> HttpResponse:
         form = SaveForm(
             name, version, name_error=reason if named else "", failure="" if named else reason
         )
-        return _save_drawer(request, principal, meal, form, 400)
+        return _save_drawer(request, principal, meal, under, form, 400)
     except Conflict as error:
         form = SaveForm(name, version, failure=str(error))
-        return _save_drawer(request, principal, meal, form, 409)
+        return _save_drawer(request, principal, meal, under, form, 409)
     except DatabaseError:
         form = SaveForm(name, version, confirmed, failure=SAVE_FAILED)
-        return _save_drawer(request, principal, meal, form, 503)
+        return _save_drawer(request, principal, meal, under, form, 503)
     if saved.batch is None:
         tell(request, "바뀐 것이 없습니다.", focus=SAVE_BUTTON)
     else:
         recipe = next(change.after for change in saved.changes if change.after is not None)
         said = "바꿨습니다" if to == "old" else "저장했습니다"
         tell(request, f"{recipe['name']} 레시피를 {said}.", undo=saved.batch, focus=SAVE_BUTTON)
-    return redirect("meal", meal.pk)
+    return redirect(under.url)

@@ -12,6 +12,7 @@ from decimal import Decimal
 
 from django.utils.timezone import localdate
 from sandcorp_kit.core.clock import now
+from sandcorp_kit.core.errors import NotFound
 from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.perm.check import require
 
@@ -25,6 +26,7 @@ from stock.records import Wrong, note_value, required_text
 from stock.steps import MAX_ITEMS
 from stock.values import MAX_UNIT, count_value
 
+NO_MADE = "없는 기록입니다"
 STOCK_CHANGED = "그사이 재고가 바뀌어 저장하지 않았습니다. 새 목록을 확인해 주세요."
 FUTURE = "오늘까지만 고를 수 있습니다."
 NO_LINE = "그 줄의 재료가 없습니다."
@@ -216,6 +218,18 @@ def apply(draft: Draft, change: CompleteMeal) -> Leftover | None:
 def lacked_of(meal: Meal) -> list[Lacked]:
     """완료할 때 모자라거나 줄이지 못한 재료."""
     return [Lacked(**line) for line in meal.lacked]
+
+
+def made(principal: Principal, cook_id: int) -> tuple[CookLog, Meal]:
+    """식단에서 온 기록 하나와 그 요리. 직접 더한 기록·없는 번호·다른 집의 번호는 NotFound."""
+    require(principal, "pantry.read")
+    cook = meal = None
+    if 0 < cook_id < 2**63:
+        meal = Meal.objects.filter(status=Meal.Status.DONE, cook_id=cook_id).first()
+        cook = CookLog.objects.filter(pk=cook_id).first()
+    if cook is None or meal is None:
+        raise NotFound(NO_MADE)
+    return cook, meal
 
 
 def meals_of_cooks(principal: Principal, cook_ids: Iterable[int]) -> dict[int, Meal]:

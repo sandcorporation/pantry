@@ -48,6 +48,8 @@ EDITING = {
     "delete-meal",
     "meal-anytime",
     "save-meal-recipe",
+    "meal-done",
+    "save-made-recipe",
     "edit-home",
     "undo",
 }
@@ -63,6 +65,7 @@ NO_HOME_DATA = {
     "meal",
     "log",
     "log-changes",
+    "made",
     "house",
     "leave-home",
     "invite",
@@ -178,6 +181,9 @@ def editing(house: House) -> dict[str, tuple[str, dict[str, str]]]:
         "delete-meal": (f"/meals/{house.meal}/delete/", {"version": "1", "request_key": "k-gone"}),
         "meal-anytime": (f"/meals/{house.meal}/anytime/", {"version": "1", "request_key": "k-any"}),
         "save-meal-recipe": (f"/meals/{house.meal}/save-recipe/", recipe | {"to": "new"}),
+        "meal-done": (f"/meals/{house.meal}/done/", {"version": "1", "request_key": "k-done"}),
+        # 권한은 기록을 찾기 전에 본다.
+        "save-made-recipe": ("/log/1/save-recipe/", {"to": "new", "name": "카레"}),
         "edit-home": ("/house/edit/", info),
         "undo": (f"/undo/{house.mixed}/", {}),
     }
@@ -218,6 +224,7 @@ def test_a_reader_is_refused_at_every_editing_address(house: House, name: str) -
         "/shopping/{line}/",
         "/recipes/{recipe}/edit/",
         "/meals/{meal}/save-recipe/",
+        "/meals/{meal}/done/",
         "/house/edit/",
     ],
 )

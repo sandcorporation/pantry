@@ -129,10 +129,10 @@ def test_the_list_groups_past_then_days_by_slot_then_anytime(me: Principal, web:
 
     assert shown == (
         "식단 5개 지난 식단 1 카레 2인분 "
-        f"{day_text(-1)} 저녁 언제든으로 옮기기 지우기 "
-        f"오늘 · {day_text(0)} 2 저녁 두부찌개 2인분 끼니 안 정함 계란말이 2인분 "
-        f"내일 · {day_text(1)} 1 저녁 두부조림 2인분 모자란 재료 1개 "
-        "언제든 1 애호박전 2인분 확인 1개"
+        f"{day_text(-1)} 저녁 해 먹음 언제든으로 옮기기 지우기 "
+        f"오늘 · {day_text(0)} 2 저녁 두부찌개 2인분 해 먹음 끼니 안 정함 계란말이 2인분 해 먹음 "
+        f"내일 · {day_text(1)} 1 저녁 두부조림 2인분 모자란 재료 1개 해 먹음 "
+        "언제든 1 애호박전 2인분 확인 1개 해 먹음"
     )
 
 

@@ -10,6 +10,7 @@
     <div>
       <h1 class="sc-page-head-title">{{ meal.name }}</h1>
       <p class="sc-page-head-sub">{{ when }} · {% include "web/_servings.html" with recipe=meal %}{% if recipe %} · <a href="{% url 'recipe' recipe.pk %}">레시피 {{ recipe.name }}</a>{% endif %}</p>
+      {% if not left %}<p>이미 완료한 요리입니다{% if cook %} · <a href="{% url 'made' cook.pk %}">기록에서 만든 법 열기</a>{% endif %}</p>{% endif %}
     </div>
     {% if can_edit %}<div class="sc-page-head-actions">
       {% if left %}
@@ -20,7 +21,7 @@
         {% block meal_edit %}{% endblock %}
       {% endif %}
       <a class="sc-btn sc-btn--secondary sc-btn--sm" id="save-recipe" href="{% url 'save-meal-recipe' meal.pk %}"{% if notice.focus == 'save-recipe' %} autofocus{% endif %}>{% if left %}레시피에도 저장{% else %}레시피로 저장{% endif %}</a>
-      {% if left %}{% block meal_done %}{% endblock %}{% endif %}
+      {% if left %}{% block meal_done %}<a class="sc-btn sc-btn--sm" id="done-{{ meal.pk }}" href="{% url 'meal-done' meal.pk %}">해 먹음</a>{% endblock %}{% endif %}
     </div>{% endif %}
   </header>
   <div class="pt-pair">

@@ -4,7 +4,9 @@
     {% if row.missing %}<span class="sc-badge sc-badge--warning">모자란 재료 {{ row.missing }}개</span>{% endif %}
     {% if row.checking %}<span class="sc-badge sc-badge--neutral">확인 {{ row.checking }}개</span>{% endif %}
   </a>
-  {% if can_edit and is_past %}<div class="pt-actions">
+  {% if can_edit %}<div class="pt-actions">
+    <a class="sc-btn sc-btn--sm{% if not is_past %} sc-btn--secondary{% endif %}" id="done-{{ row.meal.pk }}" href="{% url 'meal-done' row.meal.pk %}?from=list" aria-label="{{ row.meal.name }} 해 먹음">해 먹음</a>
+    {% if is_past %}
     <form method="post" action="{% url 'meal-anytime' row.meal.pk %}">
       {% csrf_token %}<input type="hidden" name="version" value="{{ row.meal.version }}"><input type="hidden" name="request_key" value="{{ row.later_key }}">
       <button class="sc-btn sc-btn--secondary sc-btn--sm" aria-label="{{ row.meal.name }} 언제든으로 옮기기">언제든으로 옮기기</button>
@@ -13,5 +15,6 @@
       {% csrf_token %}<input type="hidden" name="version" value="{{ row.meal.version }}"><input type="hidden" name="request_key" value="{{ row.delete_key }}">
       <button class="sc-btn sc-btn--secondary sc-btn--sm" aria-label="{{ row.meal.name }} 지우기">지우기</button>
     </form>
+    {% endif %}
   </div>{% endif %}
 </li>
