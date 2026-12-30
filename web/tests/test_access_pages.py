@@ -45,6 +45,8 @@ NO_HOME_DATA = {
     "close-done",
     "recipes",
     "recipe",
+    "meals",
+    "meal",
     "log",
     "log-changes",
     "house",
@@ -230,6 +232,7 @@ def screens(house: House) -> list[str]:
     return [
         "/",
         "/shopping/",
+        "/meals/",
         "/recipes/",
         f"/recipes/{house.recipe}/",
         "/log/",

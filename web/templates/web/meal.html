@@ -1,0 +1,10 @@
+{% extends "web/base.html" %}
+{% block title %}{% if meal %}{{ meal.name }}{% else %}식단{% endif %} · Pantry{% endblock %}
+{% block main %}
+{% if not meal %}
+  <header class="sc-page-head"><div><h1 class="sc-page-head-title">식단</h1></div></header>
+  <div class="pt-empty"><p>없는 요리입니다</p><a href="{% url 'meals' %}">식단</a></div>
+{% else %}
+  <header class="sc-page-head"><div><h1 class="sc-page-head-title">{{ meal.name }}</h1></div></header>
+{% endif %}
+{% endblock %}

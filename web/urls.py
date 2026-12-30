@@ -1,12 +1,14 @@
 from django.urls import path
 
-from web import house, invites, log, recipes, shopping, stock, views, webhooks
+from web import house, invites, log, meals, recipes, shopping, stock, views, webhooks
 
 urlpatterns = [
     path("", views.home, name="home"),
     path("home/", views.create_home, name="create-home"),
     path("add/", stock.add, name="add"),
     path("stock/<int:item_id>/", stock.edit, name="edit-stock"),
+    path("meals/", meals.index, name="meals"),
+    path("meals/<int:meal_id>/", meals.detail, name="meal"),
     path("shopping/", shopping.index, name="shopping"),
     path("shopping/finish/", shopping.finish, name="finish-shopping"),
     path("shopping/done/close/", shopping.close_done, name="close-done"),

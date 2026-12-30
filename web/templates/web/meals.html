@@ -1,0 +1,6 @@
+{% extends "web/base.html" %}
+{% block title %}식단 · Pantry{% endblock %}
+{% block main %}
+<header class="sc-page-head"><div><h1 class="sc-page-head-title">식단</h1></div></header>
+<ul class="sc-list pt-flush">{% for meal in meals %}<li class="pt-li"><a class="pt-row" href="{% url 'meal' meal.pk %}"><span class="pt-row-name"><b>{{ meal.name }}</b></span></a></li>{% endfor %}</ul>
+{% endblock %}
