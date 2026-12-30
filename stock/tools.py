@@ -1,4 +1,4 @@
-"""MCP 도구 일곱(명세 「MCP」).
+"""MCP 도구 여덟(명세 「MCP」).
 
 도구는 서비스 함수를 부르기만 한다 — 권한과 집 경계는 거기서 지킨다."""
 
@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from datetime import timedelta
+from typing import cast
 
 from django.utils.timezone import localdate, localtime
 from sandcorp_kit.core.clock import now
@@ -15,17 +16,21 @@ from sandcorp_kit.mcp.registry import ToolContext, tool
 
 from accounts.homes import access_of
 from accounts.names import GONE
-from stock import access, history, records, services
+from stock import access, history, meal_shopping, meals, records, services, shortage
 from stock import steps as recipe_steps
-from stock.batches import COOK, HOME, RECIPE, Saved, UndoBlocked
+from stock.batches import COOK, HOME, MEAL, RECIPE, Saved, UndoBlocked
+from stock.models import Meal
 from stock.tool_inputs import (
     ApplyChangesArgs,
+    GetMealArgs,
     GetRecipeArgs,
     ListChangesArgs,
     NoArgs,
     UndoChangeArgs,
     UpdateHomeArgs,
     input_field,
+    require_uses,
+    row_number,
     to_change,
 )
 
@@ -61,6 +66,34 @@ def _name_fields(error: Rejection, problems: Sequence[services.Problem], prefix:
     error.extra["problems"] = json.dumps(body, ensure_ascii=False)
 
 
+def _missing(meal: Meal, tally: shortage.Tally) -> list[dict[str, object]]:
+    """요리의 모자란 재료. 개수를 셀 수 있으면 `short` 가 모자란 수다."""
+    return [
+        {
+            "name": line["name"],
+            "amount": line["amount"],
+            "stock": usage.name,
+            "short": None if usage.short is None else float(usage.short),
+            "unit": usage.unit if usage.short is not None else "",
+        }
+        # 셈과 목록은 따로 읽는다 — 그사이 생기거나 바뀐 요리에서 멈추지 않는다.
+        for line, usage in zip(meal.ingredients, tally.meals.get(meal.pk, ()), strict=False)
+        if usage.state in shortage.MISSING
+    ]
+
+
+def _meal_row(meal: Meal, tally: shortage.Tally) -> dict[str, object]:
+    return {
+        "id": str(meal.pk),
+        "version": meal.version,
+        "planned_on": None if meal.planned_on is None else meal.planned_on.isoformat(),
+        "slot": Meal.Slot(meal.slot).label,
+        "name": meal.name,
+        "servings": meal.servings,
+        "missing": _missing(meal, tally),
+    }
+
+
 @tool(name="get_pantry", scope="pantry.read", args=NoArgs, read_only=True)
 def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
     """집의 자료를 한 번에 읽는다.
@@ -71,11 +104,14 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
     recipes=저장한 레시피의 이름과 서버가 계산한 1인분 열량. kcal_per_serving 은 재료 kcal 의 합을
     인분으로 나눈 값(반올림)이고 재료가 없거나 모두 비었으면 null 이다. kcal_incomplete 가 true 면
     빈 재료가 섞여 아는 것만 더한 값이라 실제는 그 이상이다(kcal_per_serving 이 null 이면 false).
+    meals=식단에 남은 요리(지난 날짜 것도). missing 은 모자란 재료다. 요리 전체는 get_meal.
+    meal_shopping=식단 때문에 사는 줄(shopping 과 따로다). 재고와 식단에서 서버가 셈하므로 여기의
+    것을 shopping 에 따로 넣지 않는다. 고치려면 요리를 고치고, 체크는 웹에서만 한다.
     diners 의 사람마다 `can_eat`(먹어도 되는 것)이 늘 있고, 그 사람의 cannot_eat 보다 먼저다.
     `today` 는 한국 날짜다.
 
     access 는 말하는 사람의 권한이다. `permission` 은 「고치기까지」 또는 「읽기만」,
-    `can_edit` 은 이 연결로 재고·장보기·레시피·해 먹은 기록·집 정보를 고칠 수 있는지,
+    `can_edit` 은 이 연결로 재고·장보기·식단·레시피·해 먹은 기록·집 정보를 고칠 수 있는지,
     `can_edit_diners` 는 이 연결로 home.diners(사람별)를 고칠 수 있는지다.
     permission 이 「고치기까지」인데 can_edit 이 false 거나 can_edit_diners 가 false 면 이 AI 연결이
     읽기만 받은 것이다 — 집주인에게 부탁하라고 하지 말고 Pantry 를 쓰기까지 허락해 다시
@@ -86,6 +122,7 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
     home = records.row_of(HOME, records.home_info(who))
     del home["id"]
     cooked = records.list_cooked(who, since=today - timedelta(days=COOKED_DAYS))
+    tally = meal_shopping.tally(who)
     return {
         "today": today.isoformat(),
         "access": {
@@ -97,6 +134,14 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
         "stock": [services.stock_row(item) for item in services.list_stock(who)],
         "recent": [services.stock_row(item) for item in services.list_recent_stock(who)],
         "shopping": [services.shopping_row(line) for line in services.list_shopping(who)],
+        "meals": [_meal_row(meal, tally) for meal in meals.list_meals(who)],
+        "meal_shopping": [
+            {
+                **meal_shopping.line_data(line),
+                "meal_ids": [str(meal.id) for meal in line.meals],
+            }
+            for line in tally.lines
+        ],
         "cooked": [records.row_of(COOK, row) for row in cooked],
         "recipes": [
             {
@@ -119,13 +164,37 @@ def get_recipe(context: ToolContext, args: GetRecipeArgs) -> dict[str, object]:
     kcal_incomplete 가 true 면 빈 재료가 섞여 아는 것만 더한 값이라 실제는 그 이상이다
     (kcal_per_serving 이 null 이면 false)."""
     args.checked()
-    number = int(args.id) if args.id.isascii() and args.id.isdigit() and len(args.id) < 20 else 0
     try:
-        found = records.get_recipe(context.principal, number)
+        found = records.get_recipe(context.principal, row_number(args.id))
     except NotFound as error:
         reason = "그 레시피가 없습니다. get_pantry 의 recipes 에 있는 id 를 보내 주세요."
         raise NotFound(reason, fields={"id": [reason]}) from error
     return records.row_of(RECIPE, found)
+
+
+@tool(name="get_meal", scope="pantry.read", args=GetMealArgs, read_only=True)
+def get_meal(context: ToolContext, args: GetMealArgs) -> dict[str, object]:
+    """식단의 요리 하나 전체(날짜·끼니·인분·재료와 쓸 재고·순서·상태)를 읽는다.
+
+    ingredients 의 `line` 은 0부터인 줄 차례다. 완료(apply_changes 의 meal complete)의 uses 가 이
+    번호로 재료를 가리킨다. `use` 는 쓸 재고이고 고칠 때 그대로 다시 보낼 수 있다(`line` 은 빼고
+    보낸다). `recipe_id` 는 가져온 레시피의 번호이며, 가져온 것이 아니거나 그 레시피를 지웠으면
+    null 이다."""
+    args.checked()
+    who = context.principal
+    try:
+        meal = meals.get_meal(who, row_number(args.id))
+    except NotFound as error:
+        reason = "그 요리가 없습니다. get_pantry 의 meals 에 있는 id 를 보내 주세요."
+        raise NotFound(reason, fields={"id": [reason]}) from error
+    data = meals.meal_data(str(meal.pk), MEAL.snapshot(meal))
+    source = meals.source_recipe(who, meal)
+    lines = cast(list[dict[str, object]], data["ingredients"])
+    return {
+        **data,
+        "recipe_id": None if source is None else str(source.pk),
+        "ingredients": [{"line": number, **line} for number, line in enumerate(lines)],
+    }
 
 
 def _who(entry: history.Entry) -> str:
@@ -174,29 +243,53 @@ def _with_recipe_rules[F: Callable[..., object]](handler: F) -> F:
 @tool(name="apply_changes", scope="pantry.write", args=ApplyChangesArgs)
 @_with_recipe_rules
 def apply_changes(context: ToolContext, args: ApplyChangesArgs) -> dict[str, object]:
-    """재고·장보기·해 먹은 기록·레시피의 더하기·쓰기·고치기·빼기 목록을 한 묶음으로 저장한다.
+    """재고·장보기·식단·해 먹은 기록·레시피의 더하기·쓰기·고치기·빼기 목록을 한 묶음으로
+    저장한다.
 
     하나라도 틀리면 전부 저장하지 않고 어느 것이 왜 틀렸는지 답한다. 답의 `batch` 는 되돌릴 때 쓰는
     묶음 번호, `changes` 는 바뀐 줄의 전·후다.
 
     영수증을 받았을 때 이미 들어간 품목(get_pantry 의 recent)은 새로 더하지 않고 그 줄을 update 해
-    arrived 와 bought_on 을 맞춘다."""
+    arrived 와 bought_on 을 맞춘다.
+
+    식단(target meal)
+    - 먼저 저장된 레시피(get_pantry 의 recipes)와 지금 재고를 보고 짠다.
+    - 재료를 보낼 때는 재료마다 쓸 재고(use)를 꼭 보낸다. 줄이지 않는 재료도 {"type": "none"} 으로
+      보낸다. 재료 양과 use 는 함께 보낸 servings 기준이다.
+    - 식단에 있는 요리를 해 먹었다고 하면 cook add 가 아니라 meal complete 를 쓴다. 이름이 비슷한
+      요리가 둘이면 여쭙는다.
+    - 개수로 센 재고를 「다 썼다」고 하면 uses 에 left 가 아니라 지금 개수를 count 로 보낸다(left 를
+      보내면 적는 방식이 달라 줄지 않는다).
+    - 모자란 재료는 서버가 장보기에 보이므로 따로 넣지 않는다.
+
+    답의 `lacked` 는 완료하면서 모자라거나 줄이지 못한 재료다."""
     args.checked()
+    who = context.principal
+
+    def recipe_names(recipe_id: int) -> list[str]:
+        try:
+            found = records.get_recipe(who, recipe_id)
+        except NotFound:
+            return []
+        return [line["name"] for line in found.ingredients]
+
+    require_uses(args.changes, recipe_names)
     changes = [to_change(change) for change in args.changes]
     try:
-        saved = services.apply_changes(context.principal, changes, request_key=args.request_key)
+        saved = services.apply_changes(who, changes, request_key=args.request_key)
     except (services.ChangesRejected, services.ChangesConflict) as error:
-        problems = [
-            replace(p, field=input_field(args.changes[p.index], p.field)) for p in error.problems
-        ]
+        problems = [replace(p, field=input_field(args.changes[p.index], p)) for p in error.problems]
         _name_fields(error, problems, "changes.{}.")
         raise
-    return _saved(saved)
+    lacked = [{**asdict(line), "reason": line.reason} for line in saved.lacked]
+    return {**_saved(saved), "lacked": lacked}
 
 
 @tool(name="finish_shopping", scope="pantry.write", args=NoArgs)
 def finish_shopping(context: ToolContext, args: NoArgs) -> dict[str, object]:
     """「장보기 끝」: 체크한 줄을 한 묶음으로 저장한다.
+
+    체크한 식단 줄(get_pantry 의 meal_shopping)도 든다. 식단 줄의 체크는 웹에서만 한다.
 
     식재료는 재고에 들어가고, 체크한 줄은 모두 장보기 목록에서 빠진다.
 

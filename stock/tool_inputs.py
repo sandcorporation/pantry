@@ -3,7 +3,7 @@
 키트는 입력 검사에 걸린 칸 이름만 답하고 까닭은 버린다. `ToolArgs` 가 검사 결과를 붙들어 두고,
 처리기가 `checked()` 로 칸 이름과 까닭을 함께 답한다."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal, Self
@@ -32,6 +32,10 @@ from stock.kcal import MAX_KCAL, MIN_KCAL
 Place = Literal["냉장", "냉동", "실온", "안 정함"]
 ID = "get_pantry 가 준 줄의 id"
 RECIPE_ID = "get_pantry 의 recipes 에 있는 id"
+MEAL_ID = "get_pantry 의 meals 에 있는 id"
+MEAL_VERSION = (
+    "get_pantry 나 get_meal 이 준 version. 그 뒤에 누가 고쳤으면 저장하지 않고 지금 값을 알려 준다"
+)
 VERSION = "읽은 줄의 version. 그 뒤에 누가 고쳤으면 저장하지 않고 지금 값을 알려 준다"
 KCAL = (
     "적은 양 전체의 열량(kcal). 재료와 양으로 어림한다. 100g 기준이 아니다. "
@@ -62,7 +66,8 @@ _REASONS = {
     "union_tag_not_found": "op 와 target 을 함께 보내 주세요.",
     "union_tag_invalid": (
         "op 와 target 의 짝이 틀렸습니다. stock 은 add·use·update·remove, "
-        "shopping·cook·recipe 는 add·update·remove 입니다."
+        "shopping·cook·recipe 는 add·update·remove, "
+        "meal 은 add·update·remove·complete·save_recipe 입니다."
     ),
 }
 
@@ -70,6 +75,8 @@ _REASONS = {
 def _reason(error: ErrorDetails) -> str:
     """보낸 값은 싣지 않는다."""
     kind, context = error["type"], error.get("ctx", {})
+    if kind.startswith("union_tag") and error["loc"][-1:] == ("use",):
+        return "type 에 count·state·none 중 하나를 보내 주세요."
     if kind.startswith("date"):
         return "날짜를 YYYY-MM-DD 로 보내 주세요."
     if kind == "literal_error":
@@ -387,6 +394,178 @@ class RecipeRemove(Strict):
     version: int = Field(description="get_recipe 가 준 version")
 
 
+# ── 식단 ─────────────────────────────────────────────────────────────────────
+
+Slot = Literal["아침", "점심", "저녁", "안 정함"]
+Left = Literal["plenty", "little", "none"]
+BUY_PLACE = "살 때 넣을 곳(사야 할 재료만, 없어도 됨)"
+BUY_DAYS = "산 날부터의 예상 보관 일수(사야 할 재료만, 없어도 됨)"
+
+
+class CountUseInput(Strict):
+    """재고에서 개수를 줄인다."""
+
+    type: Literal["count"]
+    name: str = Field(description="줄일 재고의 이름(get_pantry 의 stock)")
+    count: Decimal = Field(description="보낸 인분에 쓰는 수")
+    unit: str = Field(default="", description="재고와 같은 단위. 비면 「개」")
+    place: Place | None = Field(default=None, description=BUY_PLACE)
+    keep_days: int | None = Field(default=None, description=BUY_DAYS)
+
+
+class StateUseInput(Strict):
+    """개수로 세지 않는 재고를 쓰고 난 상태로."""
+
+    type: Literal["state"]
+    name: str = Field(description="줄일 재고의 이름(get_pantry 의 stock)")
+    left: Left = Field(description="쓰고 난 상태: plenty=넉넉함, little=조금, none=없음")
+    buy: bool = Field(default=False, description="해 먹으려면 사야 하면 true")
+    place: Place | None = Field(default=None, description=BUY_PLACE)
+    keep_days: int | None = Field(default=None, description=BUY_DAYS)
+
+
+class NoUseInput(Strict):
+    """줄이지 않음(물 등)."""
+
+    type: Literal["none"]
+
+
+def _use_tag(value: object) -> str | None:
+    kind = value.get("type") if isinstance(value, Mapping) else getattr(value, "type", None)
+    return f"use:{kind}" if kind else None
+
+
+# 갈래 이름에 `:` 이 있어 거절의 칸 이름에 들지 않는다.
+UseInput = Annotated[
+    Annotated[CountUseInput, Tag("use:count")]
+    | Annotated[StateUseInput, Tag("use:state")]
+    | Annotated[NoUseInput, Tag("use:none")],
+    Discriminator(_use_tag),
+]
+
+
+class MealIngredientInput(Strict):
+    """식단 요리의 재료 줄 하나. 양과 쓸 재고는 함께 보낸 인분 기준이다."""
+
+    # 스키마에는 `use` 가 필수다. 빠진 것은 `require_uses` 가 재료 이름을 말하며 거절한다.
+    model_config = ConfigDict(json_schema_extra={"required": ["name", "use"]})
+
+    name: str
+    amount: str | None = Field(
+        default=None,
+        description=(
+            "「300g」「1/4포기」 같은 글. 저장된 레시피나 지금 요리의 재료는 안 보내면 그 양을 "
+            "인분에 맞춘다"
+        ),
+    )
+    kcal: int | None = Field(
+        default=None,
+        description=f"{KCAL}. amount 를 보내면 함께 보낸다",
+        json_schema_extra=_no_default,
+    )
+    use: UseInput | None = Field(default=None, description="쓸 재고", json_schema_extra=_no_default)
+
+
+class MealAdd(Strict):
+    """식단에 요리 하나를 넣는다."""
+
+    op: Literal["add"]
+    target: Literal["meal"]
+    recipe_id: str | None = Field(
+        default=None,
+        description=f"{RECIPE_ID}. 보내면 그 레시피를 복사하고 보낸 칸을 그 위에 덮는다",
+    )
+    name: str | None = Field(default=None, description="요리 이름. recipe_id 가 없으면 필수")
+    servings: int | None = Field(default=None, description="인분. 비면 집 인원")
+    ingredients: list[MealIngredientInput] | None = Field(
+        default=None,
+        description="재료 전체. 재료가 있는 레시피를 가져올 때도 재료마다 use 를 함께 보낸다",
+    )
+    steps: list[StepSent] | None = Field(default=None, description="순서대로 한 줄씩")
+    planned_on: date | None = Field(default=None, description="해 먹을 날. 비면 「언제든」")
+    slot: Slot = Field(default="안 정함", description="끼니. planned_on 이 있을 때만 정한다")
+
+
+class MealUpdate(Strict):
+    """보낸 칸만 고친다. 재료와 순서는 목록 전체를 바꾸고, 안 보내면 그대로 두어 인분에 맞춘다."""
+
+    op: Literal["update"]
+    target: Literal["meal"]
+    id: str = Field(description=MEAL_ID)
+    version: int = Field(description=MEAL_VERSION)
+    name: str | None = None
+    servings: int | None = None
+    ingredients: list[MealIngredientInput] | None = None
+    steps: list[StepSent] | None = None
+    planned_on: date | None = None
+    slot: Slot | None = None
+    anytime: bool = Field(default=False, description="true 면 「언제든」으로 옮긴다")
+
+
+class MealRemove(Strict):
+    op: Literal["remove"]
+    target: Literal["meal"]
+    id: str = Field(description=MEAL_ID)
+    version: int = Field(description=MEAL_VERSION)
+
+
+class UsedInput(Strict):
+    """쓴 양. count(과 unit)나 left 중 하나. 둘 다 없거나 count 가 0 이면 줄이지 않는다."""
+
+    count: Decimal | None = Field(default=None, description="쓴 수")
+    unit: str = Field(default="", description="비면 지금 재고의 단위")
+    left: Left | None = Field(default=None, description="쓰고 난 상태")
+
+
+class LineUsedInput(UsedInput):
+    line: int = Field(description="get_meal 의 ingredients 에 있는 line")
+
+
+class ExtraUsedInput(UsedInput):
+    name: str = Field(description="재료 목록에 없던, 함께 쓴 재고의 이름")
+
+
+class MealComplete(Strict):
+    """요리를 해 먹었다: 재고를 줄이고 해 먹은 기록을 남긴다."""
+
+    op: Literal["complete"]
+    target: Literal["meal"]
+    id: str = Field(description=MEAL_ID)
+    version: int = Field(description=MEAL_VERSION)
+    uses: list[LineUsedInput] = Field(
+        default_factory=list,
+        description="적어 둔 것과 다르게 쓴 재료만. 안 보낸 재료는 적어 둔 대로 줄인다",
+    )
+    extra: list[ExtraUsedInput] = Field(default_factory=list, description="목록에 없던 재료")
+    cooked_on: date | None = Field(
+        default=None, description="비면 오늘, 지난 식단은 그 날짜. 미래는 안 된다"
+    )
+    leftover: Decimal | None = Field(
+        default=None, description="남은 인분. 보내면 냉장 재고에 요리 이름으로 더한다"
+    )
+    note: str = Field(default="", description="한 줄 평")
+
+
+class MealSaveRecipe(Strict):
+    """요리의 이름·인분·재료·순서를 레시피로 저장한다. 완료한 요리도 된다."""
+
+    op: Literal["save_recipe"]
+    target: Literal["meal"]
+    id: str = Field(description=MEAL_ID)
+    version: int = Field(description=MEAL_VERSION)
+    overwrite: bool = Field(
+        description="true 면 가져온 레시피를 바꾸고 false 면 새 레시피. 어느 쪽인지 모르면 여쭙는다"
+    )
+    name: str | None = Field(default=None, description="레시피 이름. 비면 요리 이름")
+    confirmed_version: int | None = Field(
+        default=None,
+        description=(
+            "가져온 뒤 레시피가 바뀌었다고 거절되면, 사람에게 확인하고 거절 답의 레시피 version 을 "
+            "보낸다"
+        ),
+    )
+
+
 def _tag(value: object) -> str | None:
     if isinstance(value, Mapping):
         op, target = value.get("op"), value.get("target")
@@ -408,7 +587,12 @@ Change = Annotated[
     | Annotated[CookRemove, Tag("cook:remove")]
     | Annotated[RecipeAdd, Tag("recipe:add")]
     | Annotated[RecipeUpdate, Tag("recipe:update")]
-    | Annotated[RecipeRemove, Tag("recipe:remove")],
+    | Annotated[RecipeRemove, Tag("recipe:remove")]
+    | Annotated[MealAdd, Tag("meal:add")]
+    | Annotated[MealUpdate, Tag("meal:update")]
+    | Annotated[MealRemove, Tag("meal:remove")]
+    | Annotated[MealComplete, Tag("meal:complete")]
+    | Annotated[MealSaveRecipe, Tag("meal:save_recipe")],
     Discriminator(_tag),
 ]
 
@@ -426,6 +610,11 @@ type ChangeInput = (
     | RecipeAdd
     | RecipeUpdate
     | RecipeRemove
+    | MealAdd
+    | MealUpdate
+    | MealRemove
+    | MealComplete
+    | MealSaveRecipe
 )
 
 
@@ -438,6 +627,10 @@ class NoArgs(ToolArgs):
 
 class GetRecipeArgs(ToolArgs):
     id: str = Field(description=RECIPE_ID)
+
+
+class GetMealArgs(ToolArgs):
+    id: str = Field(description=MEAL_ID)
 
 
 class ListChangesArgs(ToolArgs):
@@ -500,6 +693,38 @@ class UpdateHomeArgs(ToolArgs):
 # ── 서비스의 변경으로 ────────────────────────────────────────────────────────
 
 
+def row_number(text: str) -> int:
+    """도구가 받은 id 의 번호. 번호가 아니면 어느 줄도 아닌 0."""
+    return int(text) if text.isascii() and text.isdigit() and len(text) < 20 else 0
+
+
+def require_uses(
+    changes: Sequence[ChangeInput], recipe_names: Callable[[int], Sequence[str]]
+) -> None:
+    """재료마다 쓸 재고를 보내야 저장한다 — 서비스는 안 보낸 것을 스스로 채운다.
+
+    `recipe_names` 는 가져올 레시피의 재료 이름이다. 없는 레시피면 비어 서비스가 거절한다."""
+    fields: dict[str, list[str]] = {}
+    for index, change in enumerate(changes):
+        if not isinstance(change, MealAdd | MealUpdate):
+            continue
+        if change.ingredients is not None:
+            missing = [line.name for line in change.ingredients if line.use is None]
+        elif isinstance(change, MealAdd) and change.recipe_id is not None:
+            missing = list(recipe_names(row_number(change.recipe_id)))
+        else:
+            continue
+        if missing:
+            names = "·".join(f"「{name}」" for name in missing)
+            fields[f"changes.{index}.ingredients"] = [
+                f"{names}의 쓸 재고(use)가 빠졌습니다. ingredients 에 재료마다 use 를 함께 보내 "
+                '주세요. 줄이지 않는 재료는 {"type": "none"} 입니다.'
+            ]
+    if fields:
+        listed = " / ".join(f"{field}: {said[0]}" for field, said in fields.items())
+        raise InvalidArgs(f"아무것도 저장하지 않았습니다. {listed}", fields=fields)
+
+
 def _place(place: str) -> str:
     return "" if place == services.UNSET_PLACE else place
 
@@ -516,6 +741,39 @@ def _ingredients(lines: list[RecipeIngredient]) -> list[services.Ingredient]:
             line.kcal,
             # `null` 을 보냈다. 안 보낸 것과 다르다.
             no_kcal=line.kcal is None and "kcal" in line.model_fields_set,
+        )
+        for line in lines
+    ]
+
+
+def _slot(slot: str) -> str:
+    return "" if slot == "안 정함" else slot
+
+
+def _use(use: CountUseInput | StateUseInput | NoUseInput | None) -> services.Use | None:
+    match use:
+        case CountUseInput():
+            place = _place(use.place or "")
+            return services.CountUse(use.name, use.count, use.unit, place, use.keep_days)
+        case StateUseInput():
+            place = _place(use.place or "")
+            return services.StateUse(use.name, use.left, use.buy, place, use.keep_days)
+        case NoUseInput():
+            return services.NoUse()
+        case None:
+            return None
+
+
+def _meal_lines(lines: list[MealIngredientInput] | None) -> list[services.MealIngredient] | None:
+    if lines is None:
+        return None
+    return [
+        services.MealIngredient(
+            line.name,
+            line.amount,
+            line.kcal,
+            no_kcal=line.kcal is None and "kcal" in line.model_fields_set,
+            use=_use(line.use),
         )
         for line in lines
     ]
@@ -622,10 +880,70 @@ def to_change(change: ChangeInput) -> services.AnyChange:
             )
         case RecipeRemove():
             return services.RemoveRecipe(change.id, change.version)
+        case MealAdd():
+            recipe_id = change.recipe_id
+            return services.AddMeal(
+                recipe_id=None if recipe_id is None else row_number(recipe_id),
+                name=change.name,
+                servings=change.servings,
+                ingredients=_meal_lines(change.ingredients),
+                steps=change.steps,
+                planned_on=change.planned_on,
+                slot=_slot(change.slot),
+                by_ai=True,
+            )
+        case MealUpdate():
+            return services.UpdateMeal(
+                change.id,
+                change.version,
+                change.name,
+                change.servings,
+                _meal_lines(change.ingredients),
+                change.steps,
+                change.planned_on,
+                None if change.slot is None else _slot(change.slot),
+                anytime=change.anytime,
+                by_ai=True,
+            )
+        case MealRemove():
+            return services.RemoveMeal(change.id, change.version)
+        case MealComplete():
+            return services.CompleteMeal(
+                change.id,
+                change.version,
+                uses=[services.LineUsed(u.line, u.count, u.unit, u.left) for u in change.uses],
+                extra=[services.ExtraUsed(u.name, u.count, u.unit, u.left) for u in change.extra],
+                cooked_on=change.cooked_on,
+                leftover=change.leftover,
+                note=change.note,
+            )
+        case MealSaveRecipe():
+            return services.SaveMealRecipe(
+                change.id,
+                change.version,
+                change.overwrite,
+                change.name,
+                change.confirmed_version,
+            )
 
 
-def input_field(change: ChangeInput, field: str) -> str:
-    """서비스가 말한 칸 이름을 도구 입력의 이름으로. 개수와 단위는 쓰기에서만 맨 위 칸이다."""
-    if field in ("count", "unit") and not isinstance(change, StockUse):
-        return f"amount.{field}"
-    return field
+def input_field(change: ChangeInput, problem: services.Problem) -> str:
+    """서비스가 말한 칸 이름을 도구 입력의 이름으로."""
+    field = problem.field
+    match change:
+        case StockUse():
+            return field
+        case MealComplete() if field.startswith("uses."):
+            # 서비스의 번호는 재료의 줄 차례, 입력의 번호는 보낸 목록의 차례다.
+            line = int(field.removeprefix("uses."))
+            sent = [index for index, used in enumerate(change.uses) if used.line == line]
+            return f"uses.{sent[-1]}"
+        case MealSaveRecipe() if field == "recipe":
+            # 지금 레시피를 알려 준 거절은 그 version 으로 다시 보낼 수 있다.
+            return "confirmed_version" if problem.rows else "overwrite"
+        case MealUpdate() | MealRemove() | MealComplete() if field == "status":
+            return "id"
+        case MealAdd() if field == "meal":
+            return "op"
+        case _:
+            return f"amount.{field}" if field in ("count", "unit") else field

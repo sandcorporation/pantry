@@ -25,7 +25,7 @@ AI 앱은 인증 서버(`OIDC_ISSUER`)의 OAuth 클라이언트로 등록돼 있
 
 | 스코프 | 도구 |
 | --- | --- |
-| `pantry.read` | `get_pantry`, `get_recipe`, `list_changes` |
+| `pantry.read` | `get_pantry`, `get_recipe`, `get_meal`, `list_changes` |
 | `pantry.write` | `apply_changes`, `finish_shopping`, `undo_change`, `update_home` |
 | `pantry.manage` | 없음 |
 
