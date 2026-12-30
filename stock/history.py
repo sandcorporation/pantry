@@ -29,7 +29,7 @@ class Entry:
     via: str
     # 이 묶음이 되돌린 묶음.
     undoes: int | None
-    # 전·후는 `services.data_of` 의 줄 모양.
+    # 전·후는 `services.data_of` 의 줄 모양. 모르는 대상의 줄은 없다.
     changes: tuple[RowChange, ...]
     # 이미 되돌린 묶음.
     undone: bool
@@ -66,6 +66,8 @@ def list_changes(principal: Principal, *, limit: int = 20) -> list[Entry]:
             pass
         elif not has_scope(principal.scopes, batches.undo_scope(changes[batch.pk])):
             reason = access.NO_UNDO
+        elif standing.unknown:
+            reason = batches.UNKNOWN
         elif standing.differs:
             first = standing.first
             reason = LATER_CHANGED if first else batches.CHANGED
@@ -87,6 +89,7 @@ def list_changes(principal: Principal, *, limit: int = 20) -> list[Entry]:
                         _shown(c.target, c.target_id, c.after),
                     )
                     for c in changes[batch.pk]
+                    if batches.known(c)
                 ),
                 undone=undone,
                 reason=reason,

@@ -256,6 +256,8 @@ def _title(changes: Sequence[RowChange]) -> str:
     def verb(change: RowChange, added: str, edited: str, removed: str) -> str:
         return added if change.before is None else removed if change.after is None else edited
 
+    if not changes:  # 모르는 대상만 든 묶음
+        return "볼 수 없는 변경"
     if any(change.target == HOME.key for change in changes):
         return "집 정보 고침"
     cooks = [change for change in changes if change.target == COOK.key]

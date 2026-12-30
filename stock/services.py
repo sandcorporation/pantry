@@ -707,10 +707,16 @@ def _undo_needs(batch: Batch) -> str:
 
 
 def may_undo(principal: Principal, batch_id: int) -> bool:
-    """이 사람의 권한으로 되돌릴 수 있는 묶음인가. 뒤에 고쳐 막힌 것은 `history` 가 본다."""
+    """이 사람에게 「되돌리기」 를 내놓을 묶음인가: 권한이 있고 모르는 대상이 없다. 뒤에 고쳐 막힌
+    것은 `history` 가 본다."""
     require(principal, "pantry.read")
     batch = _batch(batch_id)
-    return batch is not None and has_scope(principal.scopes, _undo_needs(batch))
+    if batch is None:
+        return False
+    changes = list(Change.objects.filter(batch=batch))
+    return all(map(batches.known, changes)) and has_scope(
+        principal.scopes, batches.undo_scope(changes)
+    )
 
 
 def undo(principal: Principal, batch_id: int) -> Saved:
