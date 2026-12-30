@@ -29,7 +29,7 @@ from stock.cuts import Cut, LineUsed, Result, live
 from stock.models import Amount, Meal
 from stock.portion import number_text
 from web.meals import _gone, _listed, _page, _render, _version
-from web.notices import SAVE_FAILED, tell
+from web.notices import NOTICE, SAVE_FAILED, tell
 from web.refusal import edit_screen
 from web.words import with_eun, with_i, with_ro
 
@@ -318,6 +318,7 @@ def _drawer(
     bad = next((name for name in named if name in errors), "")
     drawer = {
         "body": "web/_done.html",
+        "over_menu": True,
         "title": f"{meal.name} 해 먹음",
         "focus_title": not (errors or failure),
         "action": request.get_full_path(),
@@ -459,7 +460,7 @@ def _save(request: HttpRequest, principal: Principal, meal: Meal) -> HttpRespons
     except DatabaseError:
         failure, status = SAVE_FAILED, 503
     else:
-        tell(request, _result(principal, saved), undo=saved.batch, focus="notice")
+        tell(request, _result(principal, saved), undo=saved.batch, focus=NOTICE)
         return redirect("meals")
     return _again(request, principal, meal.pk, typed, sent, errors, failure, status)
 

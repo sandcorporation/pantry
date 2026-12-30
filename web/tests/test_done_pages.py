@@ -126,6 +126,7 @@ def test_s7_undo_from_the_result_brings_the_meal_back(me: Principal, web: Client
 
     web.post(undo_url(done), {"next": "/meals/"})
 
+    assert 'data-say="live" tabindex="-1" autofocus' in page(web, "/meals/")
     assert stock(me) == {"두부": "2모", "대파": "plenty"}
     assert [found.pk for found in meals.list_meals(me)] == [number]
     assert records.list_cooked(me) == []

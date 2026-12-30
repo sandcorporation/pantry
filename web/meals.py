@@ -358,6 +358,7 @@ def _save_drawer(
     done = meal.status != Meal.Status.LEFT
     drawer = {
         "body": "web/_save_recipe.html",
+        "over_menu": True,
         "focus_title": not (form.name_error or form.failure or form.confirmed),
         "title": "레시피로 저장" if done else "레시피에도 저장",
         "action": request.path,

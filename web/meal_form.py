@@ -31,7 +31,7 @@ from stock.models import Amount, Meal, Recipe
 from web import meal_lines, recipes, step_rows
 from web import meals as pages
 from web.forms import DATE_MISSING
-from web.notices import SAVE_FAILED, tell
+from web.notices import NOTICE, SAVE_FAILED, tell
 from web.refusal import edit_screen
 from web.words import with_eul
 
@@ -134,6 +134,7 @@ def _drawer(
     in_rows = any(row.focus for row in rows or ())
     return {
         "body": "web/_meal_form.html",
+        "over_menu": True,
         "title": title,
         "close": close,
         "other": other,
@@ -175,6 +176,7 @@ def _pick(
 ) -> HttpResponse:
     drawer = {
         "body": "web/_meal_add_list.html",
+        "over_menu": True,
         "focus_title": True,
         "title": "레시피 골라 넣기",
         "close": f"{reverse('meals')}#{ADD_BUTTON}",
@@ -330,7 +332,7 @@ def _add(request: HttpRequest, recipe_id: int, *, from_recipe: bool) -> HttpResp
         else:
             meal = meals.get_meal(principal, int(str(saved.changes[0].id)))
             said = f"{with_eul(meal.name)} 식단에 넣었습니다. {pages._when_text(meal, _today())}"
-            tell(request, said, undo=saved.batch, focus=f"meal-{meal.pk}")
+            tell(request, said, undo=saved.batch, focus=NOTICE)
             return redirect("meals")
     drawer = _add_drawer(principal, recipe, form, lines, from_recipe=from_recipe, dirty=True)
     return page(drawer, status)
@@ -464,7 +466,7 @@ def _clash(
             said = (recipes._step_text(theirs), recipes._step_text(ours))
             differences.append((f"{number}번째 순서", *said))
     if not differences:
-        tell(request, "바뀐 것이 없습니다.", focus=EDIT_BUTTON)
+        tell(request, "바뀐 것이 없습니다.", focus=NOTICE)
         return redirect("meal", meal.pk)
     # 내가 보낸 값은 그대로 다시 싣고, 읽은 판만 지금 것으로 바꾼다.
     carried = [
@@ -476,6 +478,7 @@ def _clash(
     carried += [("version", str(meal.version)), ("request_key", uuid4().hex)]
     drawer = {
         "body": "web/_stock_clash.html",
+        "over_menu": True,
         "ask": True,
         "focus_title": True,
         "title": "다른 사람이 먼저 고쳤습니다",
@@ -525,7 +528,7 @@ def edit(request: HttpRequest, meal_id: int) -> HttpResponse:
         return pages._page(request, principal, meal, drawer)
 
     if request.POST.get("keep") == "theirs":
-        tell(request, "가족이 고친 값을 그대로 뒀습니다.", focus=EDIT_BUTTON)
+        tell(request, "가족이 고친 값을 그대로 뒀습니다.", focus=NOTICE)
         return redirect("meal", meal.pk)
     post = meal_lines.rescaled(request.POST)
     form = _posted(post)
@@ -609,10 +612,10 @@ def edit(request: HttpRequest, meal_id: int) -> HttpResponse:
             form.failure, status = SAVE_FAILED, 503
         else:
             if saved.batch is None:
-                tell(request, "바뀐 것이 없습니다.", focus=EDIT_BUTTON)
+                tell(request, "바뀐 것이 없습니다.", focus=NOTICE)
             else:
                 said = f"{change.name} 식단을 고쳤습니다."
-                tell(request, said, undo=saved.batch, focus=EDIT_BUTTON)
+                tell(request, said, undo=saved.batch, focus=NOTICE)
             return redirect("meal", meal.pk)
     rest = step_rows.mark(rows, faults, focus=not (form.first_error or bad_line))
     drawer = _edit_drawer(principal, meal.pk, form, lines, rows, step_faults=rest, dirty=True)

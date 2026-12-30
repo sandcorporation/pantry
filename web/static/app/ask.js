@@ -40,7 +40,9 @@
   document.body.appendChild(ask);
   var stay = ask.querySelector("[data-stay]");
 
-  function open() {
+  var next;
+  function open(to) {
+    next = to || drawer.dataset.close;
     if (!ask.open) ask.showModal();
     stay.focus();
   }
@@ -48,7 +50,7 @@
   stay.addEventListener("click", function () { ask.close(); });
   ask.querySelector("[data-leave]").addEventListener("click", function () {
     leaving = true;
-    location.assign(drawer.dataset.close);
+    location.assign(next);
   });
   // 다시 띄운 뒤에 늦게 오는 `close` 는 넘긴다.
   ask.addEventListener("close", function () { if (!ask.open && last && last.isConnected) last.focus(); });
@@ -64,6 +66,14 @@
     if (!dirty()) return;
     event.preventDefault();
     open();
+  });
+  // 서랍을 두고 다른 곳으로 가는 링크(「다른 레시피」)도 친 값이 사라진다.
+  drawer.querySelectorAll("a[data-leaves]").forEach(function (link) {
+    link.addEventListener("click", function (event) {
+      if (!dirty()) return;
+      event.preventDefault();
+      open(link.href);
+    });
   });
   // 브라우저는 이어 누른 Esc 를 막지 못하게 하고 서랍을 닫는다. 친 값이 남게 다시 띄운다.
   // 물음은 서랍보다 나중에 띄워야 위에 온다. 서랍이 옮긴 초점은 치던 칸으로 치지 않는다.

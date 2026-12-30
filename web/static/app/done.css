@@ -15,5 +15,3 @@
 .pt-cut-set:has(.pt-tick input:checked) .pt-seg label:has(:checked) { background: var(--color-tint); color: var(--color-muted); font-weight: 400; }
 .pt-of { align-self: center; white-space: nowrap; }
 #rest-out:empty { display: none; }
-/* 스크립트가 없으면 서랍이 모달이 아니라 아래 메뉴가 저장 단추를 덮는다. */
-.sc-drawer:has([data-done]) { z-index: 7; }

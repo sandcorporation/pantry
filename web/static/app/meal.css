@@ -32,5 +32,3 @@
 
 .pt-now { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: 0.8125rem; }
 .pt-now:not(:has(span:not([hidden]))) { display: none; }
-/* 스크립트가 없으면 서랍이 최상위 층이 아니라, 아래 메뉴(.pt-dock)가 저장 단추를 덮는다. */
-.sc-drawer:has([data-meal]) { z-index: 7; }

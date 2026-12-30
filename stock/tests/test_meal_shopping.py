@@ -220,6 +220,20 @@ def test_a_bought_state_replaces_the_little_row_and_takes_its_place(  # S21
     assert _stock(me) == ["대파 little"] and _lines(me) == ["대파"]
 
 
+def test_the_bought_leek_is_left_little_after_cooking(me: Principal) -> None:  # S24
+    _have(me, "대파", "조금")
+    meal_id = _meal(me, "파전", _buy("대파"))
+    _check(me, "대파", "", None)
+    services.finish_shopping(me)
+    assert _stock(me) == ["대파 plenty"]
+    (meal,) = meals.list_meals(me)
+
+    services.apply_changes(me, [services.CompleteMeal(meal_id, meal.version)])
+
+    assert _stock(me) == ["대파 little"]
+    assert meals.list_meals(me) == []
+
+
 def test_what_the_ai_bought_is_not_stocked_twice(me: Principal, ai: Principal) -> None:  # S22
     _meal(me, "두부조림", _count("두부"))
     _check(me, "두부")

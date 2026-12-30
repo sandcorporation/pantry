@@ -264,6 +264,7 @@ def _bought_drawer(
 ) -> dict[str, object]:
     return {
         "body": "web/_bought_form.html",
+        "over_menu": True,
         "focus_title": not form.first_error,
         "title": f"{line.name} 산 양",
         "close": f"/shopping/#bt-{line.id}",

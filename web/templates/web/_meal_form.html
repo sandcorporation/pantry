@@ -66,7 +66,7 @@
 </div>
 <div class="sc-drawer-foot">
   {% if drawer.editing %}<span class="pt-push"></span><button class="sc-btn">저장</button>
-  {% else %}<a class="sc-btn sc-btn--secondary pt-push" href="{{ drawer.other }}">다른 레시피</a><button class="sc-btn">넣기</button>{% endif %}
+  {% else %}<a class="sc-btn sc-btn--secondary pt-push" href="{{ drawer.other }}" data-leaves>다른 레시피</a><button class="sc-btn">넣기</button>{% endif %}
 </div>
 <script src="{% asset 'app/portion.js' %}" defer></script>
 <script src="{% asset 'app/meal_form.js' %}" defer></script>

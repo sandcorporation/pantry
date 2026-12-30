@@ -136,6 +136,13 @@ def test_the_list_groups_past_then_days_by_slot_then_anytime(me: Principal, web:
     )
 
 
+def test_the_menu_has_six_items_on_the_meal_screens(web: Client) -> None:  # S19
+    html = page(web, "/meals/")
+    menu = html.split('aria-label="주 메뉴">')[1].split("</nav>")[0]
+
+    assert words(menu).split() == ["재고", "식단", "장보기", "레시피", "기록", "집"]
+
+
 def test_an_empty_list_with_recipes_offers_to_pick_one(me: Principal, web: Client) -> None:
     recipe(me, "된장찌개")
 
@@ -151,14 +158,20 @@ def test_an_empty_list_without_recipes_gives_words_for_the_ai(web: Client) -> No
 # ── 언제든으로 옮기기 · 지우기 ───────────────────────────────────────────────
 
 
-def test_a_past_meal_moves_to_anytime_and_back(me: Principal, web: Client) -> None:
-    number = meal(me, "카레", day=-1)
+def test_a_past_meal_moves_to_anytime_and_back(me: Principal, web: Client) -> None:  # S12
+    have(me, "두부", much="2", unit="모")
+    number = meal(me, "카레", count("두부"), day=-1)
     url = f"/meals/{number}/anytime/"
-    sent = hidden(page(web, "/meals/"), url)
+    before = page(web, "/meals/")
+    sent = hidden(before, url)
+    assert "지난 식단 1 카레" in main(before)
 
     web.post(url, sent)
     web.post(url, sent)
     shown = page(web, "/meals/")
+
+    # 날짜가 지난 것도, 옮긴 것도 재고를 건드리지 않는다.
+    assert [(item.name, item.count) for item in services.list_stock(me)] == [("두부", Decimal(2))]
 
     moved = meals.get_meal(me, number)
     assert (moved.planned_on, moved.slot, moved.version) == (None, "", 2)

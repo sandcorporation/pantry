@@ -1,6 +1,7 @@
 """식단 넣기와 요리 고치기 화면(명세 5절, 규칙 2–4, S10·S18·S19). 여기의 폼 보내기는 스크립트가 없는
 브라우저가 보내는 것과 같다."""
 
+import re
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
@@ -18,6 +19,7 @@ from stock import completion, meals, records
 from stock.models import Meal
 from web.tests.test_meal_pages import apply, count, have, login, main, meal, page, today, words
 from web.tests.test_recipe_edit import Form, cook
+from web.tests.test_stock_pages import undo_url
 
 pytestmark = pytest.mark.django_db
 
@@ -237,6 +239,26 @@ def test_the_notice_after_adding_undoes_and_a_double_send_adds_once(
     assert f'id="meal-{found.pk}"' in shown
 
 
+def test_the_focus_goes_to_the_result_after_adding_editing_and_undoing(  # S18
+    me: Principal, web: Client
+) -> None:
+    on_notice = 'data-say="live" tabindex="-1" autofocus'
+    recipe = stew(me)
+    sheet(web, f"/meals/add/{recipe}/").send(web)
+    added = page(web, "/meals/")
+    number = only_meal(me).pk
+
+    form = sheet(web, f"/meals/{number}/edit/")
+    form.set("name", "얼큰 두부찌개")
+    form.send(web)
+    edited = page(web, f"/meals/{number}/")
+    web.post(undo_url(edited), {"next": f"/meals/{number}/"})
+    undone = page(web, f"/meals/{number}/")
+
+    assert on_notice in added and on_notice in edited and on_notice in undone
+    assert "되돌렸습니다." in undone
+
+
 def test_the_recipe_page_opens_the_form_with_that_recipe(me: Principal, web: Client) -> None:
     recipe = stew(me)
     assert f'id="plan-recipe" href="/recipes/{recipe}/add-meal/"' in page(
@@ -247,7 +269,8 @@ def test_the_recipe_page_opens_the_form_with_that_recipe(me: Principal, web: Cli
 
     assert "두부찌개 식단에 넣기" in html
     assert f'data-close="/recipes/{recipe}/#plan-recipe"' in html
-    assert 'href="/meals/add/">다른 레시피</a>' in html
+    # `ask.js` 는 고친 것이 있으면 이 링크도 닫기처럼 묻는다.
+    assert 'href="/meals/add/" data-leaves>다른 레시피</a>' in html
     assert Sheet(html).send(web).status_code == 302
 
 
@@ -457,6 +480,27 @@ def test_a_text_step_and_old_values_survive_an_untouched_save(me: Principal, web
     assert (found.name, found.steps) == ("데친 두부", old)
 
 
+def test_meal_drawers_stay_over_the_bottom_menu(me: Principal, web: Client) -> None:
+    """스크립트가 없으면 서랍이 최상위 층이 아니다. `data-over-menu` 가 없으면 아래 메뉴가 맨 아래
+    단추를 덮는다."""
+    recipe = stew(me)
+    number = planned(me)
+    meal(me, "두부조림", count("양파"))
+    data = {"name": "양파", "need_unit": "모", "seen": "1", "checked": "1", "was": "0"}
+    web.post("/shopping/meals/check/", data)
+    (bought,) = re.findall(r'href="(/shopping/meals/\d+/)"', page(web, "/shopping/"))
+
+    for url in (
+        "/meals/add/",
+        f"/meals/add/{recipe}/",
+        f"/meals/{number}/edit/",
+        f"/meals/{number}/done/",
+        f"/meals/{number}/save-recipe/",
+        bought,
+    ):
+        assert " data-over-menu open>" in page(web, url), url
+
+
 def test_another_persons_edit_is_compared_with_mine(me: Principal, web: Client) -> None:
     number = planned(me)
     form = sheet(web, f"/meals/{number}/edit/")
@@ -470,6 +514,7 @@ def test_another_persons_edit_is_compared_with_mine(me: Principal, web: Client) 
     assert response.status_code == 409
     # 견주는 화면을 닫으면 내 값이 사라지니 닫을 때 묻는다.
     assert "data-ask data-dirty>" in body(response) and "app/ask.js" in body(response)
+    assert " data-over-menu open>" in body(response)
     shown = words(body(response))
     assert "이름 가족: 두부전골 내 값: 두부찌개" in shown
     assert "저녁 내 값:" in shown and "점심" in shown

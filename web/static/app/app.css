@@ -65,6 +65,8 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .pt-dock .sc-savebar { position: static; flex-wrap: nowrap; margin: 0; padding: var(--space-2) var(--gutter); }
 .pt-dock .sc-savebar-actions { flex-wrap: nowrap; align-items: center; flex-shrink: 0; }
 .pt-dock .sc-savebar-text { min-width: 0; }
+/* 저장 뒤 초점을 받는 알림 글은 테두리가 보인다. */
+.pt-dock .sc-savebar-text:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
 .pt-notice--error .sc-savebar-text { color: var(--color-danger); }
 .sc-icon-btn.pt-touch { width: 44px; height: auto; min-height: 44px; }
 
@@ -77,6 +79,8 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 
 /* 서랍 — 폼이 머리·몸·발의 세로 배치를 그대로 물려받는다 */
 .sc-drawer > form { display: contents; }
+/* 스크립트가 없으면 서랍이 최상위 층이 아니라, 아래 메뉴(.pt-dock)가 맨 아래 단추를 덮는다. */
+.sc-drawer[data-over-menu] { z-index: 7; }
 .sc-drawer-body .sc-field + .sc-field { margin-top: 0; }
 .pt-step .sc-btn { width: 2.75rem; padding: 0; flex-shrink: 0; }
 .pt-dl { margin: 0; }

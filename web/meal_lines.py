@@ -23,7 +23,6 @@ from stock.steps import MAX_INGREDIENT_AMOUNT
 from stock.values import MAX_NAME, MIN_COUNT, count_value, unit_value
 from web import ingredient_rows, step_rows
 
-CHECK_AMOUNT = "양을 확인해 주세요"
 NAME_MISSING = "재료 이름을 적거나 그 줄을 빼 주세요."
 NEW_LINE = "새 재료"
 # 칸과 그 칸을 싣는 폼의 이름.
