@@ -40,6 +40,8 @@ class Checked(Protocol):
     체크가 채운 필요다. `amount`·`count`·`unit`·`place`·`keep_days` 는 실제로 산 값이다."""
 
     @property
+    def pk(self) -> int: ...
+    @property
     def name(self) -> str: ...
     @property
     def need_unit(self) -> str: ...
@@ -134,6 +136,8 @@ class Line:
     # 살 때의 보관할 곳과 보관 일수.
     place: str = ""
     keep_days: int | None = None
+    # 체크한 줄의 번호. 이름을 주소에 싣지 않고 그 줄을 가리킨다.
+    id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,6 +304,7 @@ def checked_line(check: Checked, meals: Sequence[Dish], stock: Sequence[Shelved]
         tuple(MealRef(meal.pk, meal.name) for meal in meals if meal.pk in ids),
         place=place,
         keep_days=check.keep_days,
+        id=check.pk,
     )
 
 

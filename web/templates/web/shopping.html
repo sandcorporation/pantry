@@ -43,6 +43,7 @@
 {% endif %}
 {% if total %}
   <div class="pt-lines">
+    {% include "web/_meal_lines.html" %}
     {% for group in groups %}
       <section class="pt-shelf" aria-label="{{ group.title }}">
         <div class="sc-section-head"><h2 class="pt-h2">{{ group.title }} <span class="pt-count">{{ group.rows|length }}</span></h2></div>

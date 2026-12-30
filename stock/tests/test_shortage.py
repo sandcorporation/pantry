@@ -42,6 +42,7 @@ class Check:
     place: str | None = None
     keep_days: int | None = None
     meal_ids: Sequence[int] = ()
+    pk: int = 1
 
 
 def row(text: str, place: str = "") -> Row:

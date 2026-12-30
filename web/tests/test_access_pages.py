@@ -17,7 +17,15 @@ from accounts import homes, invites
 from accounts.identity import find_or_create_user
 from config.tests.support import at_home, join
 from stock import access, records, services
-from stock.models import Batch, CookLog, HomeInfo, Recipe, ShoppingItem, StockItem
+from stock.models import (
+    Batch,
+    CookLog,
+    HomeInfo,
+    MealCheck,
+    Recipe,
+    ShoppingItem,
+    StockItem,
+)
 from web.urls import urlpatterns
 
 pytestmark = pytest.mark.django_db
@@ -30,6 +38,8 @@ EDITING = {
     "finish-shopping",
     "edit-shopping",
     "check-shopping",
+    "check-meal-line",
+    "edit-meal-check",
     "edit-recipe",
     "save-recipe",
     "save-recipe-before",
@@ -119,7 +129,7 @@ def set_access(house: House, who: Person, value: str) -> None:
 
 
 def state() -> list[object]:
-    models = (StockItem, ShoppingItem, CookLog, Recipe, HomeInfo, Batch)
+    models = (StockItem, ShoppingItem, MealCheck, CookLog, Recipe, HomeInfo, Batch)
     tenant = Tenant.objects.get()
     with with_tenant(tenant):
         held: list[object] = [list(model.objects.order_by("pk").values()) for model in models]
@@ -142,6 +152,11 @@ def editing(house: House) -> dict[str, tuple[str, dict[str, str]]]:
         "finish-shopping": ("/shopping/finish/", {}),
         "edit-shopping": (f"/shopping/{house.line}/", {"intent": "remove", "version": "1"}),
         "check-shopping": (f"/shopping/{house.line}/check/", {"checked": "1"}),
+        "check-meal-line": (
+            "/shopping/meals/check/",
+            {"name": "계란", "need_unit": "개", "seen": "1", "checked": "1", "was": "0"},
+        ),
+        "edit-meal-check": ("/shopping/meals/1/", {"amt": "count", "count": "1"}),
         "edit-recipe": (f"/recipes/{house.recipe}/edit/", recipe),
         "save-recipe": (f"/recipes/{house.recipe}/save-lines/", recipe),
         "save-recipe-before": (f"/recipes/{house.recipe}/save/", recipe),

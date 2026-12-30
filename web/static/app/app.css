@@ -104,6 +104,14 @@ div.pt-row:hover { background: none; }
 .pt-tick { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; justify-self: start; cursor: pointer; }
 .pt-tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-accent); }
 .pt-lines { display: grid; gap: var(--space-5); }
+.pt-lines > #meal-lines:not(:has(*)) { display: none; }
+.sc-list > li.pt-buy { display: block; padding: 0; }
+.pt-buy-main { display: flex; align-items: stretch; }
+.pt-buy .pt-check { min-height: 44px; padding-bottom: 0; }
+.pt-buy-main > .pt-row { padding-bottom: 0; }
+.pt-why { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding: 0 0 var(--space-2) 36px; font-size: 0.8125rem; color: var(--color-muted); overflow-wrap: anywhere; }
+.pt-buy:not(:has(input[type="checkbox"])) .pt-why { padding-left: 0; }
+.pt-why a { display: inline-flex; align-items: center; min-height: 32px; }
 .pt-done-list li { padding: var(--space-2) 0; }
 .pt-bare { border-color: transparent; }
 .sc-drawer form:has(input[name="non"]:checked) .pt-when-food { display: none; }

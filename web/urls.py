@@ -14,6 +14,9 @@ urlpatterns = [
     path("shopping/done/close/", shopping.close_done, name="close-done"),
     path("shopping/<int:item_id>/", shopping.edit, name="edit-shopping"),
     path("shopping/<int:item_id>/check/", shopping.check, name="check-shopping"),
+    # 식단 줄은 이름과 단위를 주소에 싣지 않는다.
+    path("shopping/meals/check/", shopping.check_meal, name="check-meal-line"),
+    path("shopping/meals/<int:check_id>/", shopping.edit_meal, name="edit-meal-check"),
     path("recipes/", recipes.index, name="recipes"),
     path("recipes/<int:recipe_id>/", recipes.detail, name="recipe"),
     path("recipes/<int:recipe_id>/edit/", recipes.edit, name="edit-recipe"),

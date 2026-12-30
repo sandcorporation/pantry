@@ -5,7 +5,7 @@
 
 from collections.abc import Mapping
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import uuid4
 
@@ -21,10 +21,11 @@ from sandcorp_kit.core.errors import Conflict, InvalidArgs, NotFound
 from sandcorp_kit.core.models import Tenant
 from sandcorp_kit.perm.check import current_principal
 
-from stock import services
+from stock import meal_shopping, services, shortage
 from stock.access import REFUSED, can_edit
 from stock.models import Amount, ShoppingItem, StockItem, amount_text
-from web.forms import ShoppingForm
+from web.forms import BoughtForm, ShoppingForm
+from web.meal_rows import meal_rows, refusal_text
 from web.notices import SAVE_FAILED, tell
 from web.refusal import edit_screen
 from web.stock import PLACES, SHELVES, short_date
@@ -102,12 +103,20 @@ def _done_panel(request: HttpRequest) -> dict[str, Any] | None:
     }
 
 
-def _summary(items: list[ShoppingItem]) -> dict[str, object]:
+def _summary(items: list[ShoppingItem], lines: tuple[shortage.Line, ...]) -> dict[str, object]:
+    """담은 수. 식단 줄은 늘 식재료다."""
     checked = [item for item in items if item.checked]
+    bought = sum(line.checked for line in lines)
+    count = len(checked) + bought
     note = ""
-    if checked:
-        note = " · 식재료는 재고로" if any(i.food for i in checked) else " · 목록에서만 빠짐"
-    return {"count": len(checked), "note": note}
+    if count:
+        food = bought or any(item.food for item in checked)
+        note = " · 식재료는 재고로" if food else " · 목록에서만 빠짐"
+    return {"count": count, "note": note}
+
+
+def _meal_lines(request: HttpRequest) -> tuple[shortage.Line, ...]:
+    return meal_shopping.tally(current_principal(request)).lines
 
 
 def page(
@@ -119,12 +128,17 @@ def page(
     status: int = 200,
 ) -> HttpResponse:
     items = services.list_shopping(current_principal(request))
+    lines = _meal_lines(request)
+    total = len(items) + len(lines)
     context = {
         "current": "shopping",
         "home": home,
         "groups": _groups(items),
-        "total": len(items),
-        "finish": _summary(items) if items and can_edit(current_principal(request)) else None,
+        "meal_rows": meal_rows(lines),
+        "total": total,
+        "finish": (
+            _summary(items, lines) if total and can_edit(current_principal(request)) else None
+        ),
         "done": _done_panel(request),
         "refused_text": REFUSED,
         "quick": {"request_key": uuid4().hex, **(quick or {})},
@@ -191,6 +205,123 @@ def check(request: HttpRequest, item_id: int) -> HttpResponse:
     return redirect("shopping")
 
 
+def _meal_fragment(request: HttpRequest, status: int = 200, refused: str = "") -> HttpResponse:
+    """스크립트가 식단 줄 구역을 갈아 끼운다. `total` 은 직접 넣은 줄까지 센다."""
+    lines = _meal_lines(request)
+    total = len(services.list_shopping(current_principal(request))) + len(lines)
+    context = {"meal_rows": meal_rows(lines), "total": total, "refused": refused}
+    return render(request, "web/_meal_lines.html", context, status=status)
+
+
+@require_POST
+@login_required
+def check_meal(request: HttpRequest) -> HttpResponse:
+    """식단 줄을 담거나 푼다. 이름과 단위는 본문으로 받는다. `was` 는 화면이 보이던 상태라,
+    같으면(스크립트 없이 그대로 「저장」) 아무것도 하지 않는다."""
+    if current_tenant_or_none() is None:
+        return redirect("home")
+    scripted = request.headers.get("X-Requested-With") == "fetch"
+    name = request.POST.get("name", "")
+    need_unit = request.POST.get("need_unit", "")
+    checked = request.POST.get("checked") == "1"
+    try:
+        seen = Decimal(request.POST["seen"]) if request.POST.get("seen") else None
+    except InvalidOperation:
+        return HttpResponse(status=400)
+    try:
+        if checked != (request.POST.get("was") == "1"):
+            if checked:
+                services.check_meal_line(current_principal(request), name, need_unit, seen)
+            else:
+                services.uncheck_meal_line(current_principal(request), name, need_unit)
+    except services.ChangesConflict as error:
+        refused = refusal_text(error.problems[0])
+        if scripted:
+            return _meal_fragment(request, 409, refused)
+        tell(request, refused, error=True)
+        return redirect("shopping")
+    except DatabaseError:
+        if scripted:
+            return HttpResponse(status=503)
+        tell(request, SAVE_FAILED, error=True)
+        return redirect("shopping")
+    return _meal_fragment(request) if scripted else redirect("shopping")
+
+
+def _checked_line(request: HttpRequest, check_id: int) -> shortage.Line | None:
+    """이 집의 담은 줄. 다른 집의 번호는 없는 번호와 같다."""
+    return next((line for line in _meal_lines(request) if line.id == check_id), None)
+
+
+def _bought_gone(request: HttpRequest) -> HttpResponse:
+    text = "담은 줄이 없습니다. 그사이 풀었거나 장보기를 끝냈습니다."
+    tell(request, text, error=True)
+    return page(request, current_tenant(), status=404)
+
+
+def _bought_drawer(
+    form: BoughtForm, line: shortage.Line, *, failure: str = ""
+) -> dict[str, object]:
+    return {
+        "body": "web/_bought_form.html",
+        "focus_title": not form.first_error,
+        "title": f"{line.name} 산 양",
+        "close": f"/shopping/#bt-{line.id}",
+        "form": form,
+        "failure": failure or " ".join(str(reason) for reason in form.non_field_errors()),
+        # 상태로 적은 재료만 「넉넉함」을 고를 수 있다.
+        "amounts": [] if line.need_unit else [(Amount.PLENTY, "넉넉함"), (Amount.COUNT, "개수")],
+        "places": PLACES,
+    }
+
+
+@require_http_methods(["GET", "POST"])
+@login_required
+@edit_screen
+def edit_meal(request: HttpRequest, check_id: int) -> HttpResponse:
+    """담은 식단 줄의 실제로 산 양·단위·보관할 곳·보관 일수."""
+    if current_tenant_or_none() is None:
+        return redirect("home")
+    home = current_tenant()
+    line = _checked_line(request, check_id)
+    if line is None:
+        return _bought_gone(request)
+    if request.method == "GET":
+        initial = {
+            "amt": line.amount,
+            "count": "1" if line.count is None else f"{line.count.normalize():f}",
+            "unit": line.unit or "개",
+            "place": line.place,
+            "keep_days": line.keep_days,
+        }
+        return page(request, home, _bought_drawer(BoughtForm(initial=initial), line))
+
+    form = BoughtForm(request.POST)
+    status = 400
+    if form.is_valid():
+        data = form.cleaned_data
+        bought = meal_shopping.Bought(
+            amount=data["amt"],
+            count=data["count"] if data["amt"] == Amount.COUNT else None,
+            unit=data["unit"],
+            place=data["place"],
+            keep_days=data["keep_days"],
+        )
+        try:
+            services.edit_meal_check(current_principal(request), line.name, line.need_unit, bought)
+        except services.ChangesRejected as error:
+            _reject(form, error)
+        except NotFound:
+            return _bought_gone(request)
+        except DatabaseError:
+            form.add_error(None, SAVE_FAILED)
+            status = 503
+        else:
+            tell(request, f"{line.name} 산 양을 고쳤습니다.", focus=f"bt-{check_id}")
+            return redirect("shopping")
+    return page(request, home, _bought_drawer(form, line), status=status)
+
+
 @require_POST
 @login_required
 def finish(request: HttpRequest) -> HttpResponse:
@@ -243,7 +374,7 @@ def _gone(request: HttpRequest) -> HttpResponse:
     return page(request, current_tenant(), status=404)
 
 
-def _reject(form: ShoppingForm, error: InvalidArgs | Conflict) -> None:
+def _reject(form: ShoppingForm | BoughtForm, error: InvalidArgs | Conflict) -> None:
     """서비스가 거절한 까닭을 그 칸에 붙인다."""
     if not error.fields:
         form.add_error(None, str(error))
