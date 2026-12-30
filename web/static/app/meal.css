@@ -1,0 +1,34 @@
+/* 식단 폼: 날짜, 접힌 재료 줄, 쓸 재고, 순서의 넣는 것 아래의 말. */
+.sc-drawer form:has(input[name="when"][value="any"]:checked) .pt-when-day { display: none; }
+
+.pt-folds { border-top: 1px solid var(--color-line-strong); }
+.pt-folds:empty { display: none; }
+.pt-fold { border-bottom: 1px solid var(--color-line); }
+.pt-fold summary { display: flex; align-items: center; gap: var(--space-2); min-height: 48px; padding: var(--space-2) 0; color: var(--color-muted); cursor: pointer; list-style: none; }
+.pt-fold summary::-webkit-details-marker { display: none; }
+.pt-fold summary::after { content: ""; flex-shrink: 0; width: 0.45rem; height: 0.45rem; margin-right: var(--space-1); border-right: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(45deg); }
+.pt-fold[open] summary::after { transform: rotate(-135deg); }
+.pt-fold summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.pt-fold-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); font-size: 0.8125rem; }
+.pt-fold-text b { font-size: var(--text-base); font-weight: 600; color: var(--color-ink); }
+.pt-fold-text [hidden], .pt-now [hidden] { display: none; }
+.pt-fold-body { display: grid; gap: var(--space-2); padding-bottom: var(--space-4); }
+
+.pt-ingr.pt-line-ingr { grid-template-columns: minmax(0, 1fr) 5rem 6rem 44px; }
+.pt-ingr.pt-line-head { font-size: var(--text-xs); color: var(--color-muted); }
+.pt-kcal { position: relative; display: flex; min-width: 0; }
+.pt-kcal .sc-input { width: 100%; padding-right: 2.25rem; font-variant-numeric: tabular-nums; }
+.pt-kcal span { position: absolute; top: 50%; right: 0.5rem; transform: translateY(-50%); font-size: var(--text-xs); color: var(--color-muted); pointer-events: none; }
+
+.pt-use { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: var(--space-2); align-items: center; }
+.pt-use .sc-input, .pt-use .sc-select { width: 100%; min-width: 0; }
+.pt-use-label { font-size: 0.8125rem; color: var(--color-muted); }
+.pt-use-pair { display: grid; grid-template-columns: minmax(0, 1fr) 5rem; gap: var(--space-2); }
+.pt-use .pt-use-buy { grid-column: 2; }
+/* 고른 방식에 맞는 칸만 보인다 — 스크립트 없이도. */
+.pt-use:has(option[value="count"]:checked) .pt-use-state,
+.pt-use:has(option[value="state"]:checked) .pt-use-count,
+.pt-use:has(select[name="use_type"] option[value="none"]:checked) :is(.pt-use-name, .pt-use-count, .pt-use-state) { display: none; }
+
+.pt-now { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: 0.8125rem; }
+.pt-now:not(:has(span:not([hidden]))) { display: none; }

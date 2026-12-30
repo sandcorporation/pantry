@@ -25,7 +25,12 @@
   // 서랍: 모달로 띄우고, 닫으면 그 주소로 간다.
   var drawer = $("#drawer");
   if (drawer) {
-    var close = function () { location.assign(drawer.dataset.close); };
+    // 고친 것을 두고 닫는지 묻는 서랍(`ask.js`)은 이 사건을 막는다.
+    var close = function () {
+      if (drawer.dispatchEvent(new Event("pantry:close", { cancelable: true }))) {
+        location.assign(drawer.dataset.close);
+      }
+    };
     drawer.removeAttribute("open");
     drawer.showModal();
     drawer.addEventListener("cancel", function (event) { event.preventDefault(); close(); });

@@ -1,0 +1,36 @@
+{% load assets %}<div class="sc-drawer-body" data-done data-ask{% if drawer.errors or drawer.failure %} data-dirty{% endif %}>
+  <link rel="stylesheet" href="{% asset 'app/done.css' %}">
+  {% if drawer.failure %}<div class="sc-alert sc-alert--error" role="alert" tabindex="-1"{% if not drawer.bad %} autofocus{% endif %}>{{ drawer.failure }}</div>{% endif %}
+  <input type="hidden" name="version" value="{{ drawer.meal.version }}">
+  <input type="hidden" name="request_key" value="{{ drawer.sent.request_key }}">
+  <input type="hidden" name="seen" value="{{ drawer.seen }}">
+  {% if drawer.rows or drawer.away %}<div class="sc-field" role="group" aria-labelledby="cut-l">
+    <span class="sc-field-label" id="cut-l">재고</span>
+    {% if drawer.rows %}<div class="pt-cuts">{% for row in drawer.rows %}{% include "web/_done_row.html" %}{% endfor %}</div>{% endif %}
+    {% if drawer.away %}<p class="pt-muted">재고에 없음 · 장보기에 안 넣음: {{ drawer.away }}</p>{% endif %}
+  </div>{% endif %}
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-day">해 먹은 날</label>
+    <input class="sc-input" type="date" id="f-day" name="cooked_on" max="{{ drawer.today }}" value="{{ drawer.sent.cooked_on }}"{% if drawer.errors.cooked_on %} aria-invalid="true" aria-describedby="e-day"{% endif %}{% if drawer.bad == 'cooked_on' %} autofocus{% endif %}>
+    {% if drawer.errors.cooked_on %}<span class="sc-field-error" id="e-day" role="alert">{{ drawer.errors.cooked_on }}</span>{% endif %}
+  </div>
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-rest">남은 인분</label>
+    <div class="pt-step">
+      <button type="button" class="sc-btn sc-btn--secondary" data-step="-1" data-min="0" data-for="f-rest" aria-label="남은 인분 줄이기" hidden>−</button>
+      <input class="sc-input" id="f-rest" name="leftover" type="number" inputmode="decimal" min="0" step="any" value="{{ drawer.sent.leftover }}"{% if drawer.errors.leftover %} aria-invalid="true" aria-describedby="e-rest"{% endif %}{% if drawer.bad == 'leftover' %} autofocus{% endif %}>
+      <button type="button" class="sc-btn sc-btn--secondary" data-step="1" data-for="f-rest" aria-label="남은 인분 늘리기" hidden>+</button>
+      <span class="pt-of">/ {{ drawer.meal.servings }}인분</span>
+    </div>
+    <span class="sc-field-hint" id="rest-out" data-out>{{ drawer.rest }}</span>
+    {% if drawer.errors.leftover %}<span class="sc-field-error" id="e-rest" role="alert">{{ drawer.errors.leftover }}</span>{% endif %}
+  </div>
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-note">메모</label>
+    <textarea class="sc-input" id="f-note" name="note" rows="2"{% if drawer.errors.note %} aria-invalid="true" aria-describedby="e-note"{% endif %}{% if drawer.bad == 'note' %} autofocus{% endif %}>{{ drawer.sent.note }}</textarea>
+    {% if drawer.errors.note %}<span class="sc-field-error" id="e-note" role="alert">{{ drawer.errors.note }}</span>{% endif %}
+  </div>
+</div>
+<div class="sc-drawer-foot"><span class="pt-push"></span><button class="sc-btn">기록하고 재고 줄이기</button></div>
+<script src="{% asset 'app/done.js' %}" defer></script>
+<script src="{% asset 'app/ask.js' %}" defer></script>

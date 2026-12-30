@@ -1,0 +1,37 @@
+<div id="meal-lines" data-total="{{ total }}"{% if refused %} data-refused="{{ refused }}"{% endif %}>
+{% if meal_rows %}
+  <section class="pt-shelf" aria-label="식단">
+    <div class="sc-section-head"><h2 class="pt-h2">식단 <span class="pt-count">{{ meal_rows|length }}</span></h2></div>
+    <ul class="sc-list">
+      {% for row in meal_rows %}
+        <li class="pt-buy" data-name="{{ row.name }}" data-unit="{{ row.need_unit }}" data-checked="{{ row.checked|yesno:'1,0' }}">
+          <div class="pt-buy-main">
+            {% if not can_edit %}
+              <div class="pt-row{% if row.checked %} pt-got{% endif %}">
+                <span class="pt-row-name"><b>{{ row.name }}</b> <span>{{ row.quantity }}</span></span>
+                {% if row.checked %}<span class="sc-list-meta">담음</span>{% endif %}
+              </div>
+            {% else %}
+              <form class="pt-checkform" method="post" action="{% url 'check-meal-line' %}">
+                {% csrf_token %}<input type="hidden" name="name" value="{{ row.name }}"><input type="hidden" name="need_unit" value="{{ row.need_unit }}"><input type="hidden" name="seen" value="{{ row.seen }}"><input type="hidden" name="was" value="{{ row.checked|yesno:'1,0' }}">
+                <label class="pt-row pt-check">
+                  <input type="checkbox" name="checked" value="1" data-meal data-name="{{ row.name }}" data-food="1"{% if row.checked %} checked{% endif %}>
+                  <span class="pt-row-name"><b>{{ row.name }}</b> <span>{{ row.quantity }}</span></span>
+                </label>
+                <noscript><button class="sc-btn sc-btn--secondary sc-btn--sm">저장</button></noscript>
+              </form>
+              {% if row.checked %}<a class="sc-icon-btn pt-touch" id="bt-{{ row.id }}" href="{% url 'edit-meal-check' row.id %}" aria-label="{{ row.name }} 산 양 고치기"{% if notice.focus == row.anchor %} autofocus{% endif %}>{% include "web/_icon.html" with name="edit" size=18 %}</a>{% endif %}
+            {% endif %}
+          </div>
+          <div class="pt-why">
+            {% for meal in row.meals %}<a href="{% url 'meal' meal.id %}">{{ meal.name }}</a>{% empty %}<span>식단</span>{% endfor %}
+            {% if row.detail %}<span>{{ row.detail }}</span>{% endif %}
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% elif not total %}
+  <div class="pt-empty"><p>살 것이 없습니다</p></div>
+{% endif %}
+</div>

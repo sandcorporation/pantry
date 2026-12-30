@@ -65,6 +65,8 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .pt-dock .sc-savebar { position: static; flex-wrap: nowrap; margin: 0; padding: var(--space-2) var(--gutter); }
 .pt-dock .sc-savebar-actions { flex-wrap: nowrap; align-items: center; flex-shrink: 0; }
 .pt-dock .sc-savebar-text { min-width: 0; }
+/* 저장 뒤 초점을 받는 알림 글은 테두리가 보인다. */
+.pt-dock .sc-savebar-text:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
 .pt-notice--error .sc-savebar-text { color: var(--color-danger); }
 .sc-icon-btn.pt-touch { width: 44px; height: auto; min-height: 44px; }
 
@@ -77,6 +79,8 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 
 /* 서랍 — 폼이 머리·몸·발의 세로 배치를 그대로 물려받는다 */
 .sc-drawer > form { display: contents; }
+/* 스크립트가 없으면 서랍이 최상위 층이 아니라, 아래 메뉴(.pt-dock)가 맨 아래 단추를 덮는다. */
+.sc-drawer[data-over-menu] { z-index: 7; }
 .sc-drawer-body .sc-field + .sc-field { margin-top: 0; }
 .pt-step .sc-btn { width: 2.75rem; padding: 0; flex-shrink: 0; }
 .pt-dl { margin: 0; }
@@ -104,6 +108,14 @@ div.pt-row:hover { background: none; }
 .pt-tick { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; justify-self: start; cursor: pointer; }
 .pt-tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-accent); }
 .pt-lines { display: grid; gap: var(--space-5); }
+.pt-lines > #meal-lines:not(:has(*)) { display: none; }
+.sc-list > li.pt-buy { display: block; padding: 0; }
+.pt-buy-main { display: flex; align-items: stretch; }
+.pt-buy .pt-check { min-height: 44px; padding-bottom: 0; }
+.pt-buy-main > .pt-row { padding-bottom: 0; }
+.pt-why { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding: 0 0 var(--space-2) 36px; font-size: 0.8125rem; color: var(--color-muted); overflow-wrap: anywhere; }
+.pt-buy:not(:has(input[type="checkbox"])) .pt-why { padding-left: 0; }
+.pt-why a { display: inline-flex; align-items: center; min-height: 32px; }
 .pt-done-list li { padding: var(--space-2) 0; }
 .pt-bare { border-color: transparent; }
 .sc-drawer form:has(input[name="non"]:checked) .pt-when-food { display: none; }
@@ -128,6 +140,26 @@ textarea.sc-input { resize: vertical; line-height: 1.55; }
 .pt-cook-head { font-weight: 700; color: var(--color-ink); }
 .pt-cook-in { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-ink); }
 .pt-cook-text { white-space: pre-line; }
+
+/* 식단: 날짜 안에서 끼니 이름이 왼쪽 칸 */
+.pt-days { display: grid; gap: var(--space-6); }
+.pt-slot { display: grid; grid-template-columns: 4rem minmax(0, 1fr); border-bottom: 1px solid var(--color-line); }
+.pt-slot-name { padding-top: 1rem; font-size: 0.8125rem; font-weight: 600; color: var(--color-muted); }
+.pt-slot .sc-list, .pt-plain .sc-list { border-top: 0; }
+.pt-slot .sc-list > li:last-child { border-bottom: 0; }
+.sc-list > li.pt-dish { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-3); padding: 0; }
+.sc-list > li.pt-past { flex-wrap: wrap; gap: 0; padding-bottom: var(--space-3); }
+.pt-past .pt-row { flex-basis: 100%; }
+.pt-dish .pt-row { min-height: 56px; flex-wrap: wrap; }
+.pt-dish .pt-row-name { flex: 0 1 auto; }
+.pt-ingredient .pt-stock { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); text-align: left; font-size: 0.8125rem; color: var(--color-muted); }
+.pt-ingredient .pt-stock > span:not(.sc-badge) { text-align: left; font-size: inherit; color: inherit; }
+.pt-stock b { color: var(--color-text); font-weight: 600; }
+.pt-two .sc-btn { flex: 1 1 0; padding-inline: var(--space-2); white-space: nowrap; }
+@media (max-width: 720px) {
+  .pt-slot { grid-template-columns: 3.25rem minmax(0, 1fr); }
+  .sc-page-head.pt-meal-head > div { flex: 1 0 100%; }
+}
 .pt-ingrs { display: grid; gap: var(--space-2); }
 .pt-ingr { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 4.5rem 44px; gap: var(--space-2); }
 .pt-ingr .sc-input { min-width: 0; padding-inline: .5rem; }

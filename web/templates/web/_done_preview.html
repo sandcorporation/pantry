@@ -1,0 +1,1 @@
+{% for row in rows %}<span id="cut-{{ row.line }}">{{ row.said }}</span><span id="cut-{{ row.line }}-to">{% include "web/_done_change.html" %}</span><div id="cut-{{ row.line }}-note">{% include "web/_done_note.html" %}</div>{% endfor %}<span id="rest-out">{{ rest }}</span>

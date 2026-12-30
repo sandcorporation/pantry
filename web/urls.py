@@ -1,20 +1,46 @@
 from django.urls import path
 
-from web import house, invites, log, recipes, shopping, stock, views, webhooks
+from web import (
+    done,
+    house,
+    how,
+    invites,
+    log,
+    meal_form,
+    meals,
+    recipes,
+    shopping,
+    stock,
+    views,
+    webhooks,
+)
 
 urlpatterns = [
     path("", views.home, name="home"),
     path("home/", views.create_home, name="create-home"),
     path("add/", stock.add, name="add"),
     path("stock/<int:item_id>/", stock.edit, name="edit-stock"),
+    path("meals/", meals.index, name="meals"),
+    path("meals/add/", meal_form.add_list, name="add-meal"),
+    path("meals/add/<int:recipe_id>/", meal_form.add, name="add-meal-recipe"),
+    path("meals/<int:meal_id>/", meals.detail, name="meal"),
+    path("meals/<int:meal_id>/edit/", meal_form.edit, name="edit-meal"),
+    path("meals/<int:meal_id>/delete/", meals.delete, name="delete-meal"),
+    path("meals/<int:meal_id>/anytime/", meals.anytime, name="meal-anytime"),
+    path("meals/<int:meal_id>/save-recipe/", meals.save_recipe, name="save-meal-recipe"),
+    path("meals/<int:meal_id>/done/", done.done, name="meal-done"),
     path("shopping/", shopping.index, name="shopping"),
     path("shopping/finish/", shopping.finish, name="finish-shopping"),
     path("shopping/done/close/", shopping.close_done, name="close-done"),
     path("shopping/<int:item_id>/", shopping.edit, name="edit-shopping"),
     path("shopping/<int:item_id>/check/", shopping.check, name="check-shopping"),
+    # 식단 줄은 이름과 단위를 주소에 싣지 않는다.
+    path("shopping/meals/check/", shopping.check_meal, name="check-meal-line"),
+    path("shopping/meals/<int:check_id>/", shopping.edit_meal, name="edit-meal-check"),
     path("recipes/", recipes.index, name="recipes"),
     path("recipes/<int:recipe_id>/", recipes.detail, name="recipe"),
     path("recipes/<int:recipe_id>/edit/", recipes.edit, name="edit-recipe"),
+    path("recipes/<int:recipe_id>/add-meal/", meal_form.plan, name="plan-recipe"),
     # 재료 줄에 칼로리가 있는 폼은 여기로 보낸다. 이전 이미지에는 없는 주소라 그쪽이 저장하지
     # 않는다(저장하면 재료의 칼로리를 지운다).
     path("recipes/<int:recipe_id>/save-lines/", recipes.edit, name="save-recipe"),
@@ -23,6 +49,8 @@ urlpatterns = [
     path("recipes/<int:recipe_id>/delete/", recipes.delete, name="delete-recipe"),
     path("log/", log.cooked, name="log"),
     path("log/changes/", log.changes, name="log-changes"),
+    path("log/<int:cook_id>/", how.made, name="made"),
+    path("log/<int:cook_id>/save-recipe/", how.save_recipe, name="save-made-recipe"),
     path("house/", house.show, name="house"),
     path("house/edit/", house.edit, name="edit-home"),
     path("house/diners/new/", house.add_diner, name="add-diner"),

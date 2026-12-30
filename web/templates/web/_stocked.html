@@ -1,0 +1,6 @@
+<span class="pt-stock">
+  {% if stocked.name %}<span>쓸 재고 <b>{{ stocked.name }} {% if stocked.count %}{{ stocked.count }}{% else %}<span aria-hidden="true">→</span><span class="sc-visually-hidden">쓰고 나면</span> {{ stocked.left }}{% endif %}</b></span>{% endif %}
+  <span>{{ stocked.now }}</span>
+  {% if stocked.before %}<span>{{ stocked.before }}</span>{% endif %}
+  {% for tone, text in stocked.marks %}<span class="sc-badge sc-badge--{{ tone }}">{{ text }}</span>{% endfor %}
+</span>

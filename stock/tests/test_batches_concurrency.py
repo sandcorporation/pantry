@@ -15,9 +15,9 @@ from sandcorp_kit.core.principal import Principal
 
 from accounts.homes import create_home
 from config.tests.support import Idp, add_args, at_home, call, result
-from stock import services
+from stock import meal_shopping, services
 from stock.batches import Draft
-from stock.models import Batch, Recipe, ShoppingItem, StockItem
+from stock.models import Batch, MealCheck, Recipe, ShoppingItem, StockItem
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -203,6 +203,45 @@ def test_two_people_finishing_shopping_at_once_stock_it_once(
     assert sorted(_rows()) == ["두부", "우유"] and _listed() == []
     # 더하기 하나, 장보기 끝 하나.
     assert Batch.unscoped(reason="시험: 묶음 세기").count() == 2
+
+
+def _short_of_tofu(me: Principal) -> None:
+    use = services.CountUse("두부", Decimal(1), "모")
+    lines = [services.MealIngredient("두부", "1모", use=use)]
+    services.apply_changes(me, [services.AddMeal(name="두부조림", ingredients=lines)])
+
+
+def _press_meal_line(me: Principal) -> Any:
+    return services.check_meal_line(me, "두부", "모", Decimal(1))
+
+
+def test_two_people_finishing_shopping_at_once_stock_a_meal_line_once(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with at_home(user) as me:
+        _short_of_tofu(me)
+        _press_meal_line(me)
+    finish = _as(user, services.finish_shopping)
+
+    first, second = _overlap(monkeypatch, "create", finish, finish)
+
+    assert [row["name"] for row in first.stocked] == ["두부"]
+    assert second == services.Finished(None, (), ())
+    assert sorted(_rows()) == ["두부"]
+
+
+def test_two_people_checking_one_meal_line_at_once_do_not_double_it(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with at_home(user) as me:
+        _short_of_tofu(me)
+    press = _as(user, _press_meal_line)
+
+    first, second = _overlap(monkeypatch, "save", press, press, owner=MealCheck)
+
+    assert first == second and first.count == Decimal(1)
+    with at_home(user) as me:
+        assert [line.checked for line in meal_shopping.tally(me).lines] == [True]
 
 
 @pytest.mark.parametrize("checked", [True, False])

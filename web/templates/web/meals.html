@@ -1,0 +1,35 @@
+{% extends "web/base.html" %}
+{% block title %}식단 · Pantry{% endblock %}
+{% block main %}
+<header class="sc-page-head">
+  <div>
+    <h1 class="sc-page-head-title">식단</h1>
+    {% if total %}<p class="sc-page-head-sub">{{ total }}개</p>{% endif %}
+  </div>
+  {% if total and can_edit %}<div class="sc-page-head-actions"><a class="sc-btn" id="add-meal" href="{% url 'add-meal' %}"{% if notice.focus == 'add-meal' %} autofocus{% endif %}>레시피 골라 넣기</a></div>{% endif %}
+</header>
+{% if total %}
+  <div class="pt-days">
+    {% if past %}<section class="pt-plain">
+      <div class="sc-section-head"><h2 class="pt-h2">지난 식단 <span class="pt-count">{{ past|length }}</span></h2></div>
+      <ul class="sc-list">{% for row in past %}{% include "web/_meal_row.html" with is_past=True %}{% endfor %}</ul>
+    </section>{% endif %}
+    {% for day in days %}<section>
+      <div class="sc-section-head"><h2 class="pt-h2">{{ day.title }} <span class="pt-count">{{ day.count }}</span></h2></div>
+      {% for slot in day.slots %}<div class="pt-slot">
+        <h3 class="pt-slot-name">{% if slot.name %}{{ slot.name }}{% else %}<span class="sc-visually-hidden">끼니 </span>안 정함{% endif %}</h3>
+        <ul class="sc-list">{% for row in slot.rows %}{% include "web/_meal_row.html" %}{% endfor %}</ul>
+      </div>{% endfor %}
+    </section>{% endfor %}
+    {% if anytime %}<section class="pt-plain">
+      <div class="sc-section-head"><h2 class="pt-h2">언제든 <span class="pt-count">{{ anytime|length }}</span></h2></div>
+      <ul class="sc-list">{% for row in anytime %}{% include "web/_meal_row.html" %}{% endfor %}</ul>
+    </section>{% endif %}
+  </div>
+{% else %}
+  <div class="pt-empty">
+    <p>식단이 없습니다</p>
+    {% if can_edit %}{% if has_recipes %}<a class="sc-btn" id="add-meal" href="{% url 'add-meal' %}"{% if notice.focus == 'add-meal' %} autofocus{% endif %}>레시피 골라 넣기</a>{% else %}<p class="pt-hint">AI에게 「집에 있는 걸로 이번 주 저녁 세 번 짜 줘」라고 하세요</p>{% endif %}{% endif %}
+  </div>
+{% endif %}
+{% endblock %}

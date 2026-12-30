@@ -1,0 +1,1 @@
+{% if row.stays %}<span class="pt-muted">재고 {{ row.stays }} · 그대로 둠</span>{% elif row.same %}{{ row.before }} <span class="pt-muted">그대로</span>{% else %}<span class="pt-muted">{{ row.before }} →</span> <b>{{ row.after }}</b>{% endif %}

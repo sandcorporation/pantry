@@ -1,0 +1,74 @@
+{# 골라 넣기(`drawer.editing` 이 거짓)와 요리 고치기의 속. #}
+{% load assets %}{% with form=drawer.form bad=drawer.bad %}
+{# Enter 는 첫 단추를 누른다 — 재료 빼기가 아니라 저장이어야 한다. #}
+<button class="sc-visually-hidden" tabindex="-1" aria-hidden="true">{% if drawer.editing %}저장{% else %}넣기{% endif %}</button>
+<div class="sc-drawer-body" data-meal data-ask{% if drawer.dirty %} data-dirty{% endif %}>
+  <link rel="stylesheet" href="{% asset 'app/meal.css' %}">
+  {% if drawer.failure %}<div class="sc-alert sc-alert--error" role="alert">{{ drawer.failure }}</div>{% endif %}
+  <input type="hidden" name="version" value="{{ form.version }}">
+  <input type="hidden" name="request_key" value="{{ form.request_key }}">
+  <input type="hidden" name="shown" value="{{ form.shown }}">
+  <input type="hidden" name="seen" value="{{ form.seen }}">
+  {% if drawer.editing %}<div class="sc-field">
+    <label class="sc-field-label" for="f-name">이름</label>
+    <input class="sc-input" id="f-name" name="name" value="{{ form.name }}" maxlength="50" autocomplete="off"{% if form.errors.name %} aria-invalid="true" aria-describedby="e-name"{% endif %}{% if bad == 'name' %} autofocus{% endif %}>
+    {% if form.errors.name %}<span class="sc-field-error" id="e-name" role="alert">{{ form.errors.name }}</span>{% endif %}
+  </div>{% endif %}
+  <fieldset class="pt-seg">
+    <legend class="sc-field-label">날짜</legend>
+    <div class="pt-seg-row">
+      <label><input type="radio" name="when" value="day"{% if form.when == 'day' %} checked{% endif %}>날짜 정함</label>
+      <label><input type="radio" name="when" value="any"{% if form.when == 'any' %} checked{% endif %}>언제든</label>
+    </div>
+  </fieldset>
+  <div class="sc-field pt-when-day">
+    <input class="sc-input" type="date" name="date" value="{{ form.planned_on }}" aria-label="날짜"{% if form.errors.planned_on %} aria-invalid="true" aria-describedby="e-date"{% endif %}{% if bad == 'planned_on' %} autofocus{% endif %}>
+    {% if form.errors.planned_on %}<span class="sc-field-error" id="e-date" role="alert">{{ form.errors.planned_on }}</span>{% endif %}
+  </div>
+  <fieldset class="pt-seg pt-when-day">
+    <legend class="sc-field-label">끼니</legend>
+    <div class="pt-seg-row">
+      {% for value, label in drawer.slots %}<label><input type="radio" name="slot" value="{{ value }}"{% if form.slot == value %} checked{% endif %}{% if bad == 'slot' and forloop.first %} autofocus{% endif %}>{{ label }}</label>{% endfor %}
+    </div>
+    {% if form.errors.slot %}<span class="sc-field-error" role="alert">{{ form.errors.slot }}</span>{% endif %}
+  </fieldset>
+  <div class="sc-field">
+    <label class="sc-field-label" for="f-servings">인분</label>
+    <div class="pt-step">
+      <button type="button" class="sc-btn sc-btn--secondary" data-step="-1" data-min="1" data-for="f-servings" aria-label="인분 줄이기" hidden>−</button>
+      <input class="sc-input" id="f-servings" name="servings" type="number" inputmode="numeric" min="1" value="{{ form.servings }}"{% if form.errors.servings %} aria-invalid="true" aria-describedby="e-servings"{% endif %}{% if bad == 'servings' %} autofocus{% endif %}>
+      <button type="button" class="sc-btn sc-btn--secondary" data-step="1" data-for="f-servings" aria-label="인분 늘리기" hidden>+</button>
+    </div>
+    {% if form.errors.servings %}<span class="sc-field-error" id="e-servings" role="alert">{{ form.errors.servings }}</span>{% endif %}
+  </div>
+  <div class="sc-field" role="group" aria-labelledby="ing-l">
+    <span class="sc-field-label" id="ing-l">재료와 쓸 재고</span>
+    <div class="pt-folds" data-lines>{% for line in drawer.lines %}{% include "web/_meal_line.html" %}{% endfor %}</div>
+    {% if form.errors.ingredients %}<span class="sc-field-error" role="alert">{{ form.errors.ingredients }}</span>{% endif %}
+    {% if drawer.editing %}
+      <template data-line-template>{% include "web/_meal_line.html" with line=drawer.new_line %}</template>
+      <button class="sc-btn sc-btn--secondary sc-btn--sm pt-start" name="add_row" value="1" data-add-line{% if drawer.focus == 'add_row' %} autofocus{% endif %}>재료 더하기</button>
+    {% endif %}
+  </div>
+  {% if drawer.editing %}<div class="sc-field" role="group" aria-labelledby="steps-l">
+    <span class="sc-field-label" id="steps-l">순서</span>
+    <input type="hidden" name="has_steps" value="1">
+    {% if form.errors.steps %}<span class="sc-field-error" role="alert">{{ form.errors.steps }}</span>{% endif %}
+    {% for reason in drawer.step_faults %}<span class="sc-field-error" role="alert">{{ reason }}</span>{% endfor %}
+    <div class="pt-cards" data-cards>{% for row in drawer.rows %}{% include "web/_recipe_step.html" %}{% endfor %}</div>
+    <button class="sc-btn sc-btn--secondary sc-btn--sm pt-start" name="add_step" value="1" data-add-card{% if drawer.focus == 'add_step' %} autofocus{% endif %}>순서 더하기</button>
+    <span class="sc-visually-hidden" role="status" data-moved></span>
+    <template data-card-template>{% include "web/_recipe_step.html" with row=drawer.new_row %}</template>
+    <template data-in-template>{% include "web/_recipe_step_line.html" with key="__key__" name="" amount="" basis="" note="" number="" on="" wrong="" %}</template>
+  </div>{% endif %}
+  <datalist id="stock-names">{% for name in drawer.stock_names %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+  {{ drawer.stock|json_script:"meal-stock" }}
+</div>
+<div class="sc-drawer-foot">
+  {% if drawer.editing %}<span class="pt-push"></span><button class="sc-btn">저장</button>
+  {% else %}<a class="sc-btn sc-btn--secondary pt-push" href="{{ drawer.other }}" data-leaves>다른 레시피</a><button class="sc-btn">넣기</button>{% endif %}
+</div>
+<script src="{% asset 'app/portion.js' %}" defer></script>
+<script src="{% asset 'app/meal_form.js' %}" defer></script>
+<script src="{% asset 'app/ask.js' %}" defer></script>
+{% endwith %}

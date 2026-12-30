@@ -22,7 +22,7 @@ from stock.batches import STOCK, UndoBlocked
 from web import stock
 from web.forms import HomeForm
 from web.middleware import CANCELLED, FAILED
-from web.notices import SAVE_FAILED, tell
+from web.notices import NOTICE, SAVE_FAILED, tell
 from web.words import with_eul, with_eun
 
 STATIC_ROOT = settings.BASE_DIR / "web" / "static"
@@ -114,7 +114,11 @@ def undo(request: HttpRequest, batch_id: int) -> HttpResponse:
         # 식재료가 다른 구역으로 돌아가도 재고 화면은 그 줄에 초점을 준다.
         restored = (row.id for row in saved.changes if row.target == STOCK.key and row.after)
         item_id = next(restored, None)
-        tell(request, text, focus="" if item_id is None else f"st-{item_id}")
+        focus = "" if item_id is None else f"st-{item_id}"
+        # 식단 화면에서는 저장처럼 결과 알림이 초점을 받는다(S18).
+        if target.startswith(reverse("meals")):
+            focus = NOTICE
+        tell(request, text, focus=focus)
     # 기록에서 눌렀으면 그 묶음으로 돌아간다 — 초점도 거기에 간다.
     if target == reverse("log-changes"):
         target += f"#batch-{batch_id}"

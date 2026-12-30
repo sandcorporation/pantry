@@ -16,8 +16,17 @@ from sandcorp_kit.core.models import Membership, Tenant
 from accounts import homes, invites
 from accounts.identity import find_or_create_user
 from config.tests.support import at_home, join
-from stock import access, records, services
-from stock.models import Batch, CookLog, HomeInfo, Recipe, ShoppingItem, StockItem
+from stock import access, meals, records, services
+from stock.models import (
+    Batch,
+    CookLog,
+    HomeInfo,
+    Meal,
+    MealCheck,
+    Recipe,
+    ShoppingItem,
+    StockItem,
+)
 from web.urls import urlpatterns
 
 pytestmark = pytest.mark.django_db
@@ -25,15 +34,26 @@ pytestmark = pytest.mark.django_db
 # 주소 이름의 갈래. 새 이름은 한 곳에 넣어야 한다.
 EDITING = {
     "add",
+    "add-meal",
+    "add-meal-recipe",
+    "plan-recipe",
+    "edit-meal",
     "edit-stock",
     "shopping",
     "finish-shopping",
     "edit-shopping",
     "check-shopping",
+    "check-meal-line",
+    "edit-meal-check",
     "edit-recipe",
     "save-recipe",
     "save-recipe-before",
     "delete-recipe",
+    "delete-meal",
+    "meal-anytime",
+    "save-meal-recipe",
+    "meal-done",
+    "save-made-recipe",
     "edit-home",
     "undo",
 }
@@ -45,8 +65,11 @@ NO_HOME_DATA = {
     "close-done",
     "recipes",
     "recipe",
+    "meals",
+    "meal",
     "log",
     "log-changes",
+    "made",
     "house",
     "leave-home",
     "invite",
@@ -73,6 +96,7 @@ class House:
     line: str
     checked: str
     recipe: str
+    meal: str
     mixed: int
 
 
@@ -99,6 +123,7 @@ def house() -> House:
                 services.AddRecipe("된장찌개", 2),
                 services.AddCook("된장찌개"),
                 services.UpdateHome(1, diners=[ME]),
+                meals.AddMeal(name="카레"),
             ],
         )
         lines = [c.id for c in saved.changes if c.target == "shopping"]
@@ -106,7 +131,15 @@ def house() -> House:
     ids = {change.target: change.id for change in saved.changes}
     assert saved.batch is not None
     return House(
-        owner, family, reader, ids["stock"], lines[0], lines[1], ids["recipe"], saved.batch
+        owner,
+        family,
+        reader,
+        ids["stock"],
+        lines[0],
+        lines[1],
+        ids["recipe"],
+        ids["meal"],
+        saved.batch,
     )
 
 
@@ -117,7 +150,7 @@ def set_access(house: House, who: Person, value: str) -> None:
 
 
 def state() -> list[object]:
-    models = (StockItem, ShoppingItem, CookLog, Recipe, HomeInfo, Batch)
+    models = (StockItem, ShoppingItem, MealCheck, CookLog, Recipe, Meal, HomeInfo, Batch)
     tenant = Tenant.objects.get()
     with with_tenant(tenant):
         held: list[object] = [list(model.objects.order_by("pk").values()) for model in models]
@@ -132,18 +165,34 @@ def editing(house: House) -> dict[str, tuple[str, dict[str, str]]]:
     """고치는 주소마다 저장이 될 만한 POST 한 번."""
     stock = {"name": "계란", "amt": "count", "count": "1", "unit": "개", "place": "냉장"}
     info = {"name": "새 집", "people": "3", "version": "2"}
+    picked = {"servings": "2", "shown": "2", "when": "any", "request_key": "k-plan"}
     recipe = {"name": "새 이름", "servings": "3", "version": "1", "request_key": "k-recipe"}
     return {
         "add": ("/add/", stock | {"due": "", "request_key": "k-add"}),
+        "add-meal": ("/meals/add/", {}),
+        "add-meal-recipe": (f"/meals/add/{house.recipe}/", picked),
+        "plan-recipe": (f"/recipes/{house.recipe}/add-meal/", picked),
+        "edit-meal": (f"/meals/{house.meal}/edit/", picked | {"name": "찌개", "version": "1"}),
         "edit-stock": (f"/stock/{house.stock}/", {"intent": "remove", "version": "1"}),
         "shopping": ("/shopping/", {"name": "계란", "request_key": "k-quick"}),
         "finish-shopping": ("/shopping/finish/", {}),
         "edit-shopping": (f"/shopping/{house.line}/", {"intent": "remove", "version": "1"}),
         "check-shopping": (f"/shopping/{house.line}/check/", {"checked": "1"}),
+        "check-meal-line": (
+            "/shopping/meals/check/",
+            {"name": "계란", "need_unit": "개", "seen": "1", "checked": "1", "was": "0"},
+        ),
+        "edit-meal-check": ("/shopping/meals/1/", {"amt": "count", "count": "1"}),
         "edit-recipe": (f"/recipes/{house.recipe}/edit/", recipe),
         "save-recipe": (f"/recipes/{house.recipe}/save-lines/", recipe),
         "save-recipe-before": (f"/recipes/{house.recipe}/save/", recipe),
         "delete-recipe": (f"/recipes/{house.recipe}/delete/", {"version": "1"}),
+        "delete-meal": (f"/meals/{house.meal}/delete/", {"version": "1", "request_key": "k-gone"}),
+        "meal-anytime": (f"/meals/{house.meal}/anytime/", {"version": "1", "request_key": "k-any"}),
+        "save-meal-recipe": (f"/meals/{house.meal}/save-recipe/", recipe | {"to": "new"}),
+        "meal-done": (f"/meals/{house.meal}/done/", {"version": "1", "request_key": "k-done"}),
+        # 권한은 기록을 찾기 전에 본다.
+        "save-made-recipe": ("/log/1/save-recipe/", {"to": "new", "name": "카레"}),
         "edit-home": ("/house/edit/", info),
         "undo": (f"/undo/{house.mixed}/", {}),
     }
@@ -178,10 +227,23 @@ def test_a_reader_is_refused_at_every_editing_address(house: House, name: str) -
 
 @pytest.mark.parametrize(
     "url",
-    ["/add/", "/stock/{stock}/", "/shopping/{line}/", "/recipes/{recipe}/edit/", "/house/edit/"],
+    [
+        "/add/",
+        "/stock/{stock}/",
+        "/shopping/{line}/",
+        "/recipes/{recipe}/edit/",
+        "/meals/{meal}/save-recipe/",
+        "/meals/{meal}/done/",
+        "/meals/add/",
+        "/meals/add/{recipe}/",
+        "/recipes/{recipe}/add-meal/",
+        "/meals/{meal}/edit/",
+        "/house/edit/",
+    ],
 )
 def test_a_reader_opening_an_edit_address_sees_no_form(house: House, url: str) -> None:
-    address = url.format(stock=house.stock, line=house.line, recipe=house.recipe)
+    ids = {"stock": house.stock, "line": house.line, "recipe": house.recipe, "meal": house.meal}
+    address = url.format(**ids)
 
     assert_refused(house.reader.web.get(address))
     assert house.family.web.get(address).status_code == 200
@@ -230,6 +292,8 @@ def screens(house: House) -> list[str]:
     return [
         "/",
         "/shopping/",
+        "/meals/",
+        f"/meals/{house.meal}/",
         "/recipes/",
         f"/recipes/{house.recipe}/",
         "/log/",
@@ -253,7 +317,9 @@ def test_the_family_screens_keep_their_controls(house: House) -> None:
     expected = {
         "/": ({"add", "edit-stock"}, set()),
         "/shopping/": ({"edit-shopping"}, {"shopping", "check-shopping", "finish-shopping"}),
-        f"/recipes/{house.recipe}/": ({"edit-recipe"}, {"delete-recipe"}),
+        f"/recipes/{house.recipe}/": ({"edit-recipe", "plan-recipe"}, {"delete-recipe"}),
+        "/meals/": ({"add-meal"}, set()),
+        f"/meals/{house.meal}/": ({"save-meal-recipe", "edit-meal"}, {"delete-meal"}),
         "/log/changes/": (set(), {"undo"}),
         "/house/": ({"edit-home", "add-diner", "edit-diner"}, set()),
     }

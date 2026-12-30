@@ -1,4 +1,4 @@
-"""MCP 도구 일곱: 목록·스코프, 한 번에 읽기, 거절 답만 읽고 고쳐 보내기, 집 밖의 토큰.
+"""MCP 도구 여덟: 목록·스코프, 한 번에 읽기, 거절 답만 읽고 고쳐 보내기, 집 밖의 토큰.
 
 감사 기록과 로그에 값이 남지 않는지는 `accounts/tests/test_audit.py` 가 등록부를 돌며 본다."""
 
@@ -40,6 +40,7 @@ FAMILY_EMAIL = "family-person@example.test"
 TOOLS = {
     "get_pantry": ("pantry.read", True),
     "get_recipe": ("pantry.read", True),
+    "get_meal": ("pantry.read", True),
     "list_changes": ("pantry.read", True),
     "apply_changes": ("pantry.write", False),
     "finish_shopping": ("pantry.write", False),
@@ -50,6 +51,7 @@ TOOLS = {
 VALID: dict[str, dict[str, object]] = {
     "get_pantry": {},
     "get_recipe": {"id": "1"},
+    "get_meal": {"id": "1"},
     "list_changes": {},
     "apply_changes": add_args("우유"),
     "finish_shopping": {},
@@ -115,7 +117,7 @@ def _rows(refused: dict[str, Any], index: int = 0) -> list[dict[str, Any]]:
 # ── 목록과 권한 ──────────────────────────────────────────────────────────────
 
 
-def test_the_seven_tools_their_scopes_and_whether_they_only_read() -> None:
+def test_the_eight_tools_their_scopes_and_whether_they_only_read() -> None:
     assert {tool.name: (tool.scope, tool.read_only) for tool in all_tools()} == TOOLS
 
 
@@ -125,8 +127,12 @@ def test_the_seven_tools_their_scopes_and_whether_they_only_read() -> None:
         ("owner", "pantry.read pantry.write pantry.manage", set(TOOLS)),
         ("family", "pantry.read pantry.write pantry.manage", set(TOOLS)),
         ("family", "pantry.read pantry.write", set(TOOLS)),
-        ("owner", "pantry.read", {"get_pantry", "get_recipe", "list_changes"}),
-        ("family", "pantry.read pantry.manage", {"get_pantry", "get_recipe", "list_changes"}),
+        ("owner", "pantry.read", {"get_pantry", "get_recipe", "get_meal", "list_changes"}),
+        (
+            "family",
+            "pantry.read pantry.manage",
+            {"get_pantry", "get_recipe", "get_meal", "list_changes"},
+        ),
     ],
 )
 def test_each_token_sees_and_calls_the_tools_of_its_scopes(

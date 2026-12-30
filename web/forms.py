@@ -4,6 +4,7 @@ from typing import Any
 
 from django import forms
 
+from stock.models import Amount
 from stock.services import MAX_NAME, MAX_REQUEST_KEY, MAX_UNIT
 
 COUNT_MISSING = "개수를 적어 주세요."
@@ -76,6 +77,30 @@ class StockForm(forms.Form):
         data = super().clean() or {}
         if data.get("due") and not data.get("date") and "date" not in self.errors:
             self.add_error("date", DATE_MISSING)
+        return data
+
+    @property
+    def first_error(self) -> str:
+        """초점을 줄 칸."""
+        return next((name for name in self.fields if name in self.errors), "")
+
+
+class BoughtForm(forms.Form):
+    """담은 식단 줄의 실제로 산 값."""
+
+    amt = forms.CharField()
+    count = forms.DecimalField(required=False, error_messages={"invalid": COUNT_MISSING})
+    unit = forms.CharField(required=False, max_length=MAX_UNIT)
+    place = forms.CharField(required=False)
+    keep_days = forms.IntegerField(
+        required=False, error_messages={"invalid": "1 이상 적어 주세요."}
+    )
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or {}
+        # 「넉넉함」이면 보이지 않는 개수 칸은 보지 않는다.
+        if data.get("amt") == Amount.PLENTY:
+            self.errors.pop("count", None)
         return data
 
     @property

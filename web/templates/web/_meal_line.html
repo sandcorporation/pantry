@@ -1,0 +1,54 @@
+{# 식단 폼의 재료 한 줄. 칸은 접혀 있어도 모두 보낸다 — 줄마다 나란한 목록이다. #}
+<details class="pt-fold" data-line="{{ line.key }}"{% if line.open %} open{% endif %}>
+  <summary{% if line.focus == 'row' %} autofocus{% endif %}>
+    <span class="pt-fold-text">
+      <b data-title>{{ line.title }}</b>
+      <span data-says>{{ line.says }}</span>
+      <span class="sc-badge sc-badge--neutral" data-badge{% if not line.badge %} hidden{% endif %}>{{ line.badge }}</span>
+      <span class="sc-tone-warning" data-look{% if not line.look %} hidden{% endif %}>양을 확인해 주세요</span>
+    </span>
+  </summary>
+  <div class="pt-fold-body">
+    <input type="hidden" name="line" value="{{ line.key }}">
+    <input type="hidden" name="ingredient_read" value="{{ line.read }}">
+    <input type="hidden" name="ingredient_state" value="{{ line.state }}">
+    {% if drawer.editing %}
+      <div class="pt-ingr pt-line-ingr pt-line-head" aria-hidden="true"><span>이름</span><span>양</span><span>칼로리</span></div>
+      <div class="pt-ingr pt-line-ingr">
+        <input class="sc-input" name="ingredient_name" value="{{ line.name }}" aria-label="재료 이름" autocomplete="off"{% if line.errors.name %} aria-invalid="true" aria-describedby="e-{{ line.key }}-name"{% endif %}{% if line.focus == 'name' %} autofocus{% endif %}>
+        <input class="sc-input" name="ingredient_amount" value="{{ line.amount }}" aria-label="{{ line.title }} 양" autocomplete="off"{% if line.errors.amount %} aria-invalid="true" aria-describedby="e-{{ line.key }}-amount"{% endif %}{% if line.focus == 'amount' %} autofocus{% endif %}>
+        <span class="pt-kcal"><input class="sc-input" name="ingredient_kcal" value="{{ line.kcal }}" inputmode="numeric" autocomplete="off" aria-label="{{ line.title }} 칼로리(kcal)"{% if line.errors.kcal %} aria-invalid="true" aria-describedby="e-{{ line.key }}-kcal"{% endif %}{% if line.focus == 'kcal' %} autofocus{% endif %}><span aria-hidden="true">kcal</span></span>
+        <button class="sc-icon-btn pt-touch" name="del_row" value="{{ line.key }}" data-del-line aria-label="{{ line.title }} 재료 빼기">{% include "web/_icon.html" with name="close" size=18 %}</button>
+      </div>
+    {% else %}
+      <input type="hidden" name="ingredient_name" value="{{ line.name }}">
+      <input type="hidden" name="ingredient_amount" value="{{ line.amount }}">
+      <input type="hidden" name="ingredient_kcal" value="{{ line.kcal }}">
+    {% endif %}
+    {% if line.errors.name %}<span class="sc-field-error" id="e-{{ line.key }}-name" role="alert">{{ line.errors.name }}</span>{% endif %}
+    {% if line.errors.amount %}<span class="sc-field-error" id="e-{{ line.key }}-amount" role="alert">{{ line.errors.amount }}</span>{% endif %}
+    {% if line.errors.kcal %}<span class="sc-field-error" id="e-{{ line.key }}-kcal" role="alert">{{ line.errors.kcal }}</span>{% endif %}
+    <div class="pt-use">
+      <select class="sc-select" name="use_type" aria-label="{{ line.title }} 쓸 재고">
+        <option value="count"{% if line.use_type == 'count' %} selected{% endif %}>개수로 줄이기</option>
+        <option value="state"{% if line.use_type == 'state' %} selected{% endif %}>남은 정도로 적기</option>
+        <option value="none"{% if line.use_type == 'none' %} selected{% endif %}>줄이지 않음</option>
+      </select>
+      <input class="sc-input pt-use-name" name="use_name" value="{{ line.use_name }}" list="stock-names" aria-label="{{ line.title }} 재고 이름" autocomplete="off">
+      <span class="pt-use-label pt-use-count" aria-hidden="true">쓸 양</span>
+      <div class="pt-use-pair pt-use-count">
+        <input class="sc-input" name="use_count" value="{{ line.count }}" type="number" inputmode="decimal" min="0.01" step="any" aria-label="{{ line.title }} 쓸 개수"{% if line.errors.count %} aria-invalid="true" aria-describedby="e-{{ line.key }}-count"{% endif %}{% if line.focus == 'count' %} autofocus{% endif %}>
+        <input class="sc-input" name="use_unit" value="{{ line.unit }}" maxlength="10" autocomplete="off" aria-label="{{ line.title }} 쓸 단위"{% if line.errors.unit %} aria-invalid="true" aria-describedby="e-{{ line.key }}-unit"{% endif %}{% if line.focus == 'unit' %} autofocus{% endif %}>
+      </div>
+      <span class="pt-use-label pt-use-state" aria-hidden="true">쓰고 나면</span>
+      <select class="sc-select pt-use-state" name="use_left" aria-label="{{ line.title }} 쓰고 난 상태">
+        <option value="plenty"{% if line.left == 'plenty' %} selected{% endif %}>넉넉함</option>
+        <option value="little"{% if line.left == 'little' %} selected{% endif %}>조금</option>
+        <option value="none"{% if line.left == 'none' %} selected{% endif %}>없음</option>
+      </select>
+      <label class="pt-tick pt-use-state pt-use-buy"><input type="checkbox" name="use_buy" value="{{ line.key }}"{% if line.buy %} checked{% endif %}>사야 함</label>
+    </div>
+    {% if line.errors.count %}<span class="sc-field-error" id="e-{{ line.key }}-count" role="alert">{{ line.errors.count }}</span>{% endif %}
+    {% if line.errors.unit %}<span class="sc-field-error" id="e-{{ line.key }}-unit" role="alert">{{ line.errors.unit }}</span>{% endif %}
+  </div>
+</details>

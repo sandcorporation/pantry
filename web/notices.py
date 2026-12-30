@@ -9,6 +9,8 @@ from stock import services
 
 _KEY = "notice"
 SAVE_FAILED = "저장하지 못했습니다. 다시 눌러 주세요."
+# 알림 글 자체가 초점을 받는다.
+NOTICE = "notice"
 
 
 def tell(

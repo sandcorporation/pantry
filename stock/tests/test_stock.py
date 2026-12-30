@@ -116,7 +116,8 @@ def test_read_only_token_cannot_write(idp: Idp) -> None:
     listed = rpc("tools/list", token=token).json()["result"]["tools"]
     response = call(token, "apply_changes", add_args("두부"))
 
-    assert [tool["name"] for tool in listed] == ["get_pantry", "get_recipe", "list_changes"]
+    reads = ["get_meal", "get_pantry", "get_recipe", "list_changes"]
+    assert [tool["name"] for tool in listed] == reads
     assert response.status_code == 403
     assert "insufficient_scope" in response["WWW-Authenticate"]
     assert _saved() == 0

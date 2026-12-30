@@ -16,9 +16,9 @@ from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.perm.check import require
 
 from stock import steps as recipe_steps
-from stock.batches import COOK, HOME, RECIPE, STOCK, Draft, Target, Values
+from stock.batches import COOK, HOME, MEAL, RECIPE, STOCK, Draft, Target, Values
 from stock.kcal import KCAL_RANGE, MAX_KCAL, MIN_KCAL, per_serving
-from stock.models import CookLog, HomeInfo, Recipe
+from stock.models import CookLog, HomeInfo, Meal, Recipe
 from stock.steps import MAX_INGREDIENT_AMOUNT, MAX_ITEMS, MAX_NAME
 
 MAX_NOTE = 200
@@ -62,11 +62,11 @@ def find_row[M: TenantScoped](
     row = model.objects.filter(pk=number).first() if 0 < number < 2**63 else None
     if row is None:
         raise Wrong({"id": "그 줄이 없습니다."})
-    _same_version(draft, target, row, version)
+    same_version(draft, target, row, version)
     return row
 
 
-def _same_version(draft: Draft, target: Target, row: TenantScoped, version: int | None) -> None:
+def same_version(draft: Draft, target: Target, row: TenantScoped, version: int | None) -> None:
     stored = draft.stored(target, row)
     if version is not None and stored is not None and version != stored["version"]:
         raise Wrong({"version": "다른 사람이 먼저 고쳤습니다."}, [row], True, target)
@@ -207,7 +207,7 @@ type RecordChange = (
 # ── 값 다듬기 ────────────────────────────────────────────────────────────────
 
 
-def _required(
+def required_text(
     value: str, key: str, label: str, wrong: dict[str, str], limit: int = MAX_NAME
 ) -> str:
     value = value.strip()
@@ -218,14 +218,14 @@ def _required(
     return value
 
 
-def _note(note: str, wrong: dict[str, str]) -> str:
+def note_value(note: str, wrong: dict[str, str]) -> str:
     note = note.strip()
     if len(note) > MAX_NOTE:
         wrong["note"] = f"한 줄 평은 {MAX_NOTE}자까지입니다."
     return note
 
 
-def _number(value: int, key: str, wrong: dict[str, str]) -> int:
+def bounded_number(value: int, key: str, wrong: dict[str, str]) -> int:
     if value < 1:
         wrong[key] = "1 이상 적어 주세요."
     elif value > MAX_PEOPLE:
@@ -405,7 +405,7 @@ def _also(wrong: dict[str, str], key: str, reason: str) -> None:
 # ── 변경 하나 ────────────────────────────────────────────────────────────────
 
 
-def _save(draft: Draft, target: Target, row: TenantScoped, values: Values) -> None:
+def save_changed(draft: Draft, target: Target, row: TenantScoped, values: Values) -> None:
     """값이 달라질 때만 고친다 — 같은 값이면 버전도 오르지 않는다."""
     if any(getattr(row, name) != value for name, value in values.items()):
         draft.change(target, row, **values)
@@ -415,13 +415,54 @@ def _cook_values(change: AddCook | UpdateCook) -> Values:
     wrong: dict[str, str] = {}
     values: Values = {}
     if change.menu is not None:
-        values["menu"] = _required(change.menu, "menu", "메뉴를", wrong)
+        values["menu"] = required_text(change.menu, "menu", "메뉴를", wrong)
     if change.note is not None:
-        values["note"] = _note(change.note, wrong)
+        values["note"] = note_value(change.note, wrong)
     if change.cooked_on is not None:
         values["cooked_on"] = change.cooked_on
     if wrong:
         raise Wrong(wrong)
+    return values
+
+
+def check_content(
+    ingredients: Sequence[Ingredient] | None,
+    steps: Sequence[object] | None,
+    *,
+    by_ai: bool,
+    held_ingredients: Sequence[Mapping[str, Any]],
+    held_steps: Sequence[object] | None,
+    wrong: dict[str, str],
+    compare: bool = True,
+) -> Values:
+    """레시피와 식단 요리의 재료·순서 검사. 보낸 쪽만 저장할 꼴로 돌려준다(None 은 안 보낸 것).
+
+    `held_steps` 가 None 이면 새로 만드는 것이다. `compare` 가 아니면 재료와 순서의 이름을 견주지
+    않는다(저장된 내용을 복사하고 새 이름을 보내지 않았을 때)."""
+    values: Values = {}
+    if ingredients is not None:
+        values["ingredients"] = _ingredients(ingredients, wrong)
+        if by_ai and (
+            missing := [i.name.strip() for i in ingredients if i.kcal is None and not i.no_kcal]
+        ):
+            reason = f"kcal 이 빠진 재료: {_names(missing)}. {HOW_TO_SEND_KCAL}"
+            _also(wrong, "ingredients", f"{reason} {recipe_steps.OLD_SCHEMA}")
+    faults: list[recipe_steps.Fault] = []
+    # 사람이 저장된 순서를 그대로 다시 보내면 지금 검사에 걸리는 옛 값도 그대로 둔다.
+    unchanged = not by_ai and held_steps is not None and steps == held_steps
+    if steps is not None and not unchanged:
+        checked = recipe_steps.check(steps, by_ai=by_ai)
+        values["steps"] = checked.steps
+        faults += checked.faults
+    if by_ai and compare and (steps is not None or ingredients is not None):
+        # 보내지 않은 쪽은 저장된 값과 견준다.
+        lines = values.get("ingredients", held_ingredients)
+        sent = steps if steps is not None else held_steps or []
+        faults += recipe_steps.mismatch(
+            [line["name"] for line in lines], sent, steps_sent=steps is not None
+        )
+    for key, reason in recipe_steps.reasons(faults).items():
+        _also(wrong, key, reason)
     return values
 
 
@@ -430,36 +471,19 @@ def _recipe_values(change: AddRecipe | UpdateRecipe, held: Recipe | None = None)
     wrong: dict[str, str] = {}
     values: Values = {}
     if change.name is not None:
-        values["name"] = _required(change.name, "name", "이름을", wrong)
+        values["name"] = required_text(change.name, "name", "이름을", wrong)
     if change.servings is not None:
-        values["servings"] = _number(change.servings, "servings", wrong)
+        values["servings"] = bounded_number(change.servings, "servings", wrong)
     if change.old_kcal_sent:
         wrong["kcal_per_serving"] = OLD_KCAL
-    if change.ingredients is not None:
-        values["ingredients"] = _ingredients(change.ingredients, wrong)
-        if change.by_ai and (
-            missing := [
-                i.name.strip() for i in change.ingredients if i.kcal is None and not i.no_kcal
-            ]
-        ):
-            reason = f"kcal 이 빠진 재료: {_names(missing)}. {HOW_TO_SEND_KCAL}"
-            _also(wrong, "ingredients", f"{reason} {recipe_steps.OLD_SCHEMA}")
-    faults: list[recipe_steps.Fault] = []
-    # 사람이 저장된 순서를 그대로 다시 보내면 지금 검사에 걸리는 옛 값도 그대로 둔다.
-    unchanged = not change.by_ai and held is not None and change.steps == held.steps
-    if change.steps is not None and not unchanged:
-        checked = recipe_steps.check(change.steps, by_ai=change.by_ai)
-        values["steps"] = checked.steps
-        faults += checked.faults
-    if change.by_ai and (change.steps is not None or change.ingredients is not None):
-        # 보내지 않은 쪽은 저장된 값과 견준다.
-        lines = values.get("ingredients", held.ingredients if held else [])
-        sent = change.steps if change.steps is not None else held.steps if held else []
-        faults += recipe_steps.mismatch(
-            [line["name"] for line in lines], sent, steps_sent=change.steps is not None
-        )
-    for key, reason in recipe_steps.reasons(faults).items():
-        _also(wrong, key, reason)
+    values |= check_content(
+        change.ingredients,
+        change.steps,
+        by_ai=change.by_ai,
+        held_ingredients=held.ingredients if held else [],
+        held_steps=held.steps if held else None,
+        wrong=wrong,
+    )
     if wrong:
         raise Wrong(wrong)
     return values
@@ -470,9 +494,9 @@ def _home_values(change: UpdateHome, stored: Sequence[Mapping[str, object]]) -> 
     wrong: dict[str, str] = {}
     values: Values = {}
     if change.name is not None:
-        values["name"] = _required(change.name, "name", "집 이름을", wrong)
+        values["name"] = required_text(change.name, "name", "집 이름을", wrong)
     if change.people is not None:
-        values["people"] = _number(change.people, "people", wrong)
+        values["people"] = bounded_number(change.people, "people", wrong)
     for key in HOME_LISTS:
         if (sent := getattr(change, key)) is not None:
             values[key] = list(dict.fromkeys(_lines(sent, key, MAX_NAME, wrong)))
@@ -496,23 +520,27 @@ def apply(draft: Draft, change: RecordChange) -> None:
             draft.create(COOK, CookLog(**values))
         case UpdateCook():
             cook = find_row(draft, COOK, CookLog, change.item_id, change.version)
-            _save(draft, COOK, cook, _cook_values(change))
+            save_changed(draft, COOK, cook, _cook_values(change))
         case RemoveCook():
-            draft.delete(COOK, find_row(draft, COOK, CookLog, change.item_id, change.version))
+            cook = find_row(draft, COOK, CookLog, change.item_id, change.version)
+            # 식단에서 온 기록은 그 요리도 함께 지운다(명세 규칙 17).
+            for meal in Meal.objects.filter(cook_id=cook.pk):
+                draft.delete(MEAL, meal)
+            draft.delete(COOK, cook)
         case AddRecipe():
             draft.create(RECIPE, Recipe(**_recipe_values(change)))
         case UpdateRecipe():
             recipe = find_row(draft, RECIPE, Recipe, change.item_id, change.version)
-            _save(draft, RECIPE, recipe, _recipe_values(change, recipe))
+            save_changed(draft, RECIPE, recipe, _recipe_values(change, recipe))
         case RemoveRecipe():
             draft.delete(RECIPE, find_row(draft, RECIPE, Recipe, change.item_id, change.version))
         case UpdateHome():
             info = _locked_home()
-            _same_version(draft, HOME, info, change.version)
-            _save(draft, HOME, info, _home_values(change, info.diners))
+            same_version(draft, HOME, info, change.version)
+            save_changed(draft, HOME, info, _home_values(change, info.diners))
         case AddDiner() | UpdateDiner() | RemoveDiner():
             info = _locked_home()
-            _save(draft, HOME, info, {"diners": _changed_diners(info.diners, change)})
+            save_changed(draft, HOME, info, {"diners": _changed_diners(info.diners, change)})
 
 
 # ── 줄의 모양 ────────────────────────────────────────────────────────────────

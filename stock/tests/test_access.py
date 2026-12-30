@@ -22,7 +22,7 @@ pytestmark = pytest.mark.django_db
 # 로그인 서버가 지금 내주는 꼴. `pantry.diners` 는 모른다.
 ISSUED = "pantry.read pantry.write"
 ME = services.Diner("나", ["땅콩"], [])
-READS = {"get_pantry", "get_recipe", "list_changes"}
+READS = {"get_pantry", "get_recipe", "get_meal", "list_changes"}
 NEVER_FOR_READERS = {"apply_changes", "finish_shopping"}
 
 

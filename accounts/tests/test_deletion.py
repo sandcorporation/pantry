@@ -1,6 +1,7 @@
 """집 지우기: 그 집의 자료만 모두 지우고 감사 기록은 남는다."""
 
 from dataclasses import replace
+from decimal import Decimal
 
 import pytest
 from django.apps import apps
@@ -41,8 +42,15 @@ def _home_with_everything(idp: Idp, sub: str, name: str) -> tuple[User, User]:
             services.AddShopping("우유"),
             services.AddCook(menu="찌개"),
             services.AddRecipe(name="찌개", servings=2),
+            services.AddMeal(
+                name="찌개",
+                ingredients=[
+                    services.MealIngredient("무", "1개", use=services.CountUse("무", Decimal(1)))
+                ],
+            ),
         ]
         services.apply_changes(principal, records)
+        services.check_meal_line(principal, "무", "개", Decimal(1))
         invites.accept(web_principal(family), invites.create(principal).token)
         invites.create(principal)
         custom = Role.objects.create(tenant=tenant, key="helper", name="도우미")
@@ -79,7 +87,9 @@ def test_deleting_a_home_removes_only_its_rows(idp: Idp) -> None:
 
     assert not Tenant.objects.filter(pk=mine.pk).exists()
     assert set(_rows(mine).values()) == {0}
-    filled = ("StockItem", "ShoppingItem", "CookLog", "Recipe", "HomeInfo", "Batch", "Change")
+    filled = ["StockItem", "ShoppingItem", "CookLog", "Recipe", "Meal", "HomeInfo"]
+    filled += ["MealCheck"]
+    filled += ["Batch", "Change"]
     assert _rows(theirs) == kept and kept["kit_perm.Invite"]
     assert all(kept[f"stock.{name}"] for name in filled)
     for person in (owner, family):

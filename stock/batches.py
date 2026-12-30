@@ -28,7 +28,17 @@ from sandcorp_kit.core.principal import Principal
 
 from accounts.homes import lock_home
 from stock import access
-from stock.models import Batch, Change, CookLog, HomeInfo, Recipe, ShoppingItem, StockItem
+from stock.cuts import Lacked
+from stock.models import (
+    Batch,
+    Change,
+    CookLog,
+    HomeInfo,
+    Meal,
+    Recipe,
+    ShoppingItem,
+    StockItem,
+)
 
 type Values = dict[str, Any]
 
@@ -99,6 +109,25 @@ STOCK = Target(
 )
 COOK = Target("cook", CookLog, ("cooked_on", "menu", "note"))
 RECIPE = Target("recipe", Recipe, ("name", "servings", "ingredients", "steps"))
+MEAL = Target(
+    "meal",
+    Meal,
+    (
+        "planned_on",
+        "slot",
+        "name",
+        "servings",
+        "ingredients",
+        "steps",
+        "recipe_id",
+        "recipe_version",
+        "status",
+        "cook_id",
+        "lacked",
+    ),
+    # 레시피로 저장할 때 묶음 밖에서 더한다 — 되돌려도 본 적 있는 내용은 「바뀐」 것이 아니다.
+    loose=("recipe_seen",),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +148,7 @@ SHOPPING = Target(
     loose=("checked",),
     once="name",
 )
-TARGETS = {target.key: target for target in (STOCK, SHOPPING, COOK, RECIPE, HOME)}
+TARGETS = {target.key: target for target in (STOCK, SHOPPING, COOK, RECIPE, HOME, MEAL)}
 
 
 def known(change: Change) -> bool:
@@ -142,6 +171,14 @@ class RowChange:
     after: Values | None
 
 
+def _completes(change: RowChange) -> bool:
+    before, after = change.before, change.after
+    if before is None or after is None:
+        return False
+    was, then = before["status"], after["status"]
+    return bool(was == Meal.Status.LEFT and then == Meal.Status.DONE)
+
+
 @dataclass(frozen=True, slots=True)
 class Saved:
     """저장한 결과. 바뀐 줄이 없으면 묶음도 없다(`batch is None`)."""
@@ -150,6 +187,16 @@ class Saved:
     changes: tuple[RowChange, ...]
     # 되돌리면서 같은 이름의 줄이 이미 있어 되살리지 않은 이름.
     kept: tuple[str, ...] = ()
+
+    @property
+    def lacked(self) -> tuple[Lacked, ...]:
+        """이 묶음이 요리를 완료하면서 모자라거나 줄이지 못한 재료."""
+        return tuple(
+            Lacked(**line)
+            for change in self.changes
+            if change.target == MEAL.key and _completes(change)
+            for line in change.after["lacked"]  # type: ignore[index]
+        )
 
 
 class Draft:
