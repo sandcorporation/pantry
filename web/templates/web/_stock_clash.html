@@ -1,4 +1,4 @@
-<div class="sc-drawer-body">
+{% load assets %}<div class="sc-drawer-body"{% if drawer.ask %} data-ask data-dirty{% endif %}>
   {% if drawer.failure %}<div class="sc-alert sc-alert--error" role="alert">{{ drawer.failure }}</div>{% endif %}
   {% for name, value in drawer.carried %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   <p class="pt-wrap"><b class="sc-list-title">{{ drawer.item_name }}</b></p>
@@ -10,3 +10,4 @@
   <button class="sc-btn sc-btn--secondary" name="keep" value="theirs">{{ drawer.theirs|default:"가족" }} 값 그대로 두기</button>
   <button class="sc-btn" name="keep" value="mine">{{ drawer.yes|default:"내 값으로 바꾸기" }}</button>
 </div>
+{% if drawer.ask %}<script src="{% asset 'app/ask.js' %}" defer></script>{% endif %}

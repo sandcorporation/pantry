@@ -128,7 +128,7 @@ def test_the_list_groups_past_then_days_by_slot_then_anytime(me: Principal, web:
     shown = main(page(web, "/meals/"))
 
     assert shown == (
-        "식단 5개 지난 식단 1 카레 2인분 "
+        "식단 5개 레시피 골라 넣기 지난 식단 1 카레 2인분 "
         f"{day_text(-1)} 저녁 해 먹음 언제든으로 옮기기 지우기 "
         f"오늘 · {day_text(0)} 2 저녁 두부찌개 2인분 해 먹음 끼니 안 정함 계란말이 2인분 해 먹음 "
         f"내일 · {day_text(1)} 1 저녁 두부조림 2인분 모자란 재료 1개 해 먹음 "
@@ -136,10 +136,10 @@ def test_the_list_groups_past_then_days_by_slot_then_anytime(me: Principal, web:
     )
 
 
-def test_an_empty_list_with_recipes_says_only_that(me: Principal, web: Client) -> None:
+def test_an_empty_list_with_recipes_offers_to_pick_one(me: Principal, web: Client) -> None:
     recipe(me, "된장찌개")
 
-    assert main(page(web, "/meals/")) == "식단 식단이 없습니다"
+    assert main(page(web, "/meals/")) == "식단 식단이 없습니다 레시피 골라 넣기"
 
 
 def test_an_empty_list_without_recipes_gives_words_for_the_ai(web: Client) -> None:

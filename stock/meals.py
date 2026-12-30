@@ -21,6 +21,7 @@ from stock.batches import MEAL, RECIPE, Draft, Values
 from stock.kcal import per_serving
 from stock.models import Amount, HomeInfo, Meal, Recipe, StockItem
 from stock.records import (
+    MAX_PEOPLE,
     Ingredient,
     Wrong,
     bounded_number,
@@ -47,6 +48,7 @@ FULL = f"식단에는 요리를 {MAX_LEFT}개까지 넣을 수 있습니다."
 DONE = "이미 완료한 요리입니다."
 NO_MEAL = "그 요리가 없습니다."
 NO_RECIPE = "그 레시피가 없습니다."
+MOVED_RECIPE = "고른 사이 레시피가 바뀌었습니다. 다시 확인해 주세요."
 CHANGED_RECIPE = (
     "식단에 넣은 뒤 이 레시피가 바뀌었습니다. 바꾸면 지금 레시피의 내용이 이 요리의 내용이 됩니다."
 )
@@ -109,6 +111,9 @@ class MealIngredient:
     no_kcal: bool = False
     # None 은 짝지은 줄의 것. 새 줄이면 화면의 저장은 처음 값(규칙 3), AI 는 줄이지 않음.
     use: Use | None = None
+    # 화면이 셈에 쓴 바탕: 칸(`amount`·`kcal`·`count`) → [직접 적은 인분, 값]. 인분이 저장하는
+    # 인분이면 바탕을 버린다. 안 보낸 칸은 서비스가 앞 줄에서 잇는다.
+    typed: Mapping[str, Sequence[object]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +132,8 @@ class AddMeal:
     planned_on: date | None = None
     slot: str = ""
     by_ai: bool = False
+    # 화면이 고를 때 본 레시피의 지문(`recipe_digest`). 지금과 다르면 넣지 않는다.
+    seen: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +151,8 @@ class UpdateMeal:
     # 「언제든」으로 옮긴다 — 날짜와 끼니를 비운다.
     anytime: bool = False
     by_ai: bool = False
+    # 화면이 셈에 쓴 순서의 바탕: 넣는 것에 `typed` 가 붙은 순서 객체들.
+    step_bases: Sequence[Mapping[str, object]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +278,49 @@ def _with_typed(steps: Sequence[object], previous: Sequence[object]) -> list[obj
     ]
 
 
+def _rebased(
+    typed: Mapping[str, object],
+    bases: Mapping[str, Sequence[object]],
+    current: Mapping[str, Any],
+    servings: int,
+) -> dict[str, object]:
+    """화면이 보낸 바탕을 덮은 `typed`. 지금 값이 셈에서 나오지 않는 바탕은 버린다."""
+    out = dict(typed)
+    for cell, basis in bases.items():
+        if cell not in current or len(basis) != 2:
+            continue
+        written, value = basis
+        if not isinstance(written, int) or not 0 < written <= MAX_PEOPLE:
+            continue
+        if written == servings:
+            out.pop(cell, None)
+        elif portion.at(cell, written, str(value), servings) == str(current[cell]):
+            out[cell] = [written, int(str(value)) if isinstance(current[cell], int) else str(value)]
+    return out
+
+
+def _cells(line: Mapping[str, Any]) -> dict[str, object]:
+    cells = {key: line[key] for key in ("amount", "kcal") if line.get(key) is not None}
+    if (use := line.get("use")) and use["type"] == "count":
+        cells["count"] = use["count"]
+    return cells
+
+
+def _step_bases(bases: Sequence[object], servings: int) -> list[object]:
+    """`bases` 의 바탕 가운데 지금 양이 셈에서 나오는 것만 남긴다."""
+
+    def checked(line: Mapping[str, Any]) -> Mapping[str, Any]:
+        typed = _rebased({}, line.get("typed", {}), _cells(line), servings)
+        return {**line, "typed": typed}
+
+    return [
+        {**step, "ingredients": [checked(line) for line in step["ingredients"]]}
+        if isinstance(step, dict) and "ingredients" in step
+        else step
+        for step in bases
+    ]
+
+
 def _content(
     sent_lines: Sequence[MealIngredient] | None,
     sent_steps: Sequence[object] | None,
@@ -276,6 +328,8 @@ def _content(
     previous_steps: Sequence[object] | None,
     stock: Sequence[StockItem],
     *,
+    servings: int,
+    step_bases: Sequence[object] | None = None,
     by_ai: bool,
     wrong: dict[str, str],
     told: list[tuple[str, Mapping[str, Any]]],
@@ -317,7 +371,10 @@ def _content(
         or resolved is None
         or [line.name.strip() for line in resolved] != names,
     )
-    steps = _with_typed(values.get("steps", held_steps or []), previous_steps or [])
+    bases = previous_steps or []
+    if step_bases is not None:
+        bases = _step_bases(step_bases, servings)
+    steps = _with_typed(values.get("steps", held_steps or []), bases)
     if sent_lines is None:
         return [dict(line) for line in previous_lines], steps
 
@@ -331,6 +388,8 @@ def _content(
         use, count_typed = _use_of(sent.use, old, stored, stock, by_ai=by_ai, wrong=wrong)
         if count_typed:
             typed["count"] = count_typed
+        if sent.typed:
+            typed = _rebased(typed, sent.typed, _cells({**stored, "use": use}), servings)
         if by_ai and isinstance(sent.use, CountUse):
             before = old["use"] if old else None
             if not (before and _same_count(use, before)):
@@ -378,7 +437,8 @@ def _recipe(recipe_id: int | None) -> Recipe | None:
     return Recipe.objects.filter(pk=recipe_id).first()
 
 
-def _digest(recipe: Recipe) -> str:
+def recipe_digest(recipe: Recipe) -> str:
+    """레시피 내용의 지문."""
     content = [recipe.name, recipe.servings, recipe.ingredients, recipe.steps]
     text = json.dumps(content, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
@@ -386,10 +446,25 @@ def _digest(recipe: Recipe) -> str:
 
 def _changed_since(meal: Meal, recipe: Recipe) -> bool:
     """버전이 올랐어도 내용이 이 요리가 본 것과 같으면 바뀐 것이 아니다(되돌린 레시피)."""
-    return recipe.version != meal.recipe_version and _digest(recipe) not in meal.recipe_seen
+    return recipe.version != meal.recipe_version and recipe_digest(recipe) not in meal.recipe_seen
 
 
 # ── 변경 하나 ────────────────────────────────────────────────────────────────
+
+
+def from_recipe(
+    recipe: Recipe, stock: Sequence[StockItem], servings: int, *, by_ai: bool = False
+) -> tuple[list[dict[str, Any]], list[object]]:
+    """레시피를 복사한 `servings` 인분의 재료 줄과 순서. 화면의 사람이 넣으면 쓸 재고의 처음 값을
+    레시피의 양에서 정한다(규칙 3)."""
+    copied = [
+        {
+            **line,
+            "use": dict(NOT_USED) if by_ai else _first_use(stock, line["name"], line["amount"]),
+        }
+        for line in recipe.ingredients
+    ]
+    return portion.rescaled(copied, recipe.steps, recipe.servings, servings)
 
 
 def _stock(by_ai: bool) -> list[StockItem]:
@@ -401,6 +476,8 @@ def _add(draft: Draft, change: AddMeal) -> None:
     source = _recipe(change.recipe_id)
     if change.recipe_id is not None and source is None:
         raise Wrong({"recipe_id": NO_RECIPE})
+    if source is not None and change.seen and change.seen != recipe_digest(source):
+        raise Wrong({"recipe_id": MOVED_RECIPE}, [source], True, RECIPE)
     if Meal.objects.filter(status=Meal.Status.LEFT).count() >= MAX_LEFT:
         raise Wrong({"meal": FULL})
     wrong: dict[str, str] = {}
@@ -418,23 +495,14 @@ def _add(draft: Draft, change: AddMeal) -> None:
     sent_lines, sent_steps = change.ingredients, change.steps
     previous_lines: list[dict[str, Any]] = []
     previous_steps: list[object] | None = None
+    # 비례한 인분. 틀린 인분이면 레시피의 것이다.
+    target = servings
     if source is None:
         sent_lines = () if sent_lines is None else sent_lines
         sent_steps = () if sent_steps is None else sent_steps
     else:
-        copied = [
-            {
-                **line,
-                "use": dict(NOT_USED)
-                if change.by_ai
-                else _first_use(stock, line["name"], line["amount"]),
-            }
-            for line in source.ingredients
-        ]
         target = source.servings if "servings" in wrong else servings
-        previous_lines, previous_steps = portion.rescaled(
-            copied, source.steps, source.servings, target
-        )
+        previous_lines, previous_steps = from_recipe(source, stock, target, by_ai=change.by_ai)
     told: list[tuple[str, Mapping[str, Any]]] = []
     lines, steps = _content(
         sent_lines,
@@ -442,6 +510,7 @@ def _add(draft: Draft, change: AddMeal) -> None:
         previous_lines,
         previous_steps,
         stock,
+        servings=target,
         by_ai=change.by_ai,
         wrong=wrong,
         told=told,
@@ -459,7 +528,7 @@ def _add(draft: Draft, change: AddMeal) -> None:
     )
     if source is not None:
         meal.recipe_id, meal.recipe_version = source.pk, source.version
-        meal.recipe_seen = [_digest(source)]
+        meal.recipe_seen = [recipe_digest(source)]
     draft.create(MEAL, meal)
 
 
@@ -500,6 +569,8 @@ def _update(draft: Draft, change: UpdateMeal) -> None:
         change.steps,
         *previous,
         _stock(change.by_ai),
+        servings=target,
+        step_bases=change.step_bases,
         by_ai=change.by_ai,
         wrong=wrong,
         told=told,
@@ -531,7 +602,7 @@ def _save_recipe(draft: Draft, change: SaveMealRecipe) -> None:
     if _changed_since(meal, recipe) and change.confirmed_version != recipe.version:
         raise Wrong({"recipe": CHANGED_RECIPE}, [recipe], True, RECIPE)
     save_changed(draft, RECIPE, recipe, values)
-    if (seen := _digest(recipe)) not in meal.recipe_seen:
+    if (seen := recipe_digest(recipe)) not in meal.recipe_seen:
         # 묶음 밖에서 쓴다(`MEAL.loose`) — 버전이 오르지 않고, 되돌려도 남는다.
         Meal.objects.filter(pk=meal.pk).update(recipe_seen=[*meal.recipe_seen, seen][-MAX_SEEN:])
 

@@ -1,6 +1,19 @@
 from django.urls import path
 
-from web import done, house, how, invites, log, meals, recipes, shopping, stock, views, webhooks
+from web import (
+    done,
+    house,
+    how,
+    invites,
+    log,
+    meal_form,
+    meals,
+    recipes,
+    shopping,
+    stock,
+    views,
+    webhooks,
+)
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -8,7 +21,10 @@ urlpatterns = [
     path("add/", stock.add, name="add"),
     path("stock/<int:item_id>/", stock.edit, name="edit-stock"),
     path("meals/", meals.index, name="meals"),
+    path("meals/add/", meal_form.add_list, name="add-meal"),
+    path("meals/add/<int:recipe_id>/", meal_form.add, name="add-meal-recipe"),
     path("meals/<int:meal_id>/", meals.detail, name="meal"),
+    path("meals/<int:meal_id>/edit/", meal_form.edit, name="edit-meal"),
     path("meals/<int:meal_id>/delete/", meals.delete, name="delete-meal"),
     path("meals/<int:meal_id>/anytime/", meals.anytime, name="meal-anytime"),
     path("meals/<int:meal_id>/save-recipe/", meals.save_recipe, name="save-meal-recipe"),
@@ -24,6 +40,7 @@ urlpatterns = [
     path("recipes/", recipes.index, name="recipes"),
     path("recipes/<int:recipe_id>/", recipes.detail, name="recipe"),
     path("recipes/<int:recipe_id>/edit/", recipes.edit, name="edit-recipe"),
+    path("recipes/<int:recipe_id>/add-meal/", meal_form.plan, name="plan-recipe"),
     # 재료 줄에 칼로리가 있는 폼은 여기로 보낸다. 이전 이미지에는 없는 주소라 그쪽이 저장하지
     # 않는다(저장하면 재료의 칼로리를 지운다).
     path("recipes/<int:recipe_id>/save-lines/", recipes.edit, name="save-recipe"),

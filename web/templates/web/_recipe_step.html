@@ -57,7 +57,7 @@
     </div>
     <div class="sc-field" role="group" aria-labelledby="l-s-{{ row.key }}-in">
       <span class="sc-field-label" id="l-s-{{ row.key }}-in">넣는 것</span>
-      <div class="pt-ingrs" data-in-rows>{% for name, amount in row.lines %}{% if forloop.counter == row.line %}{% include "web/_recipe_step_line.html" with key=row.key number=forloop.counter on=row.focus wrong=row.errors.ingredients %}{% else %}{% include "web/_recipe_step_line.html" with key=row.key number=forloop.counter on="" wrong="" %}{% endif %}{% endfor %}</div>
+      <div class="pt-ingrs" data-in-rows>{% for name, amount, basis, note in row.noted %}{% if forloop.counter == row.line %}{% include "web/_recipe_step_line.html" with key=row.key number=forloop.counter on=row.focus wrong=row.errors.ingredients %}{% else %}{% include "web/_recipe_step_line.html" with key=row.key number=forloop.counter on="" wrong="" %}{% endif %}{% endfor %}</div>
       <button class="sc-btn sc-btn--secondary sc-btn--sm pt-start" name="add_in" value="{{ row.key }}" data-add-in{% if row.focus == 'add_in' %} autofocus{% endif %}>넣는 것 더하기</button>
       {% if row.errors.ingredients %}<span class="sc-field-error" id="e-s-{{ row.key }}-ingredients" role="alert">{{ row.errors.ingredients.0 }}</span>{% endif %}
     </div>

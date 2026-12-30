@@ -17,6 +17,7 @@
         <button class="sc-btn sc-btn--secondary sc-btn--sm">지우기</button>
       </form>
       <a class="sc-btn sc-btn--secondary sc-btn--sm" id="edit-recipe" href="{% url 'edit-recipe' recipe.pk %}"{% if notice.focus == 'edit-recipe' %} autofocus{% endif %}>고치기</a>
+      <a class="sc-btn sc-btn--sm" id="plan-recipe" href="{% url 'plan-recipe' recipe.pk %}"{% if notice.focus == 'plan-recipe' %} autofocus{% endif %}>식단에 넣기</a>
     </div>{% endif %}
   </header>
   <div class="pt-pair">

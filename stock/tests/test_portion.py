@@ -42,6 +42,13 @@ def test_counts_scale(count: str, written: int, servings: int, expected: str) ->
     assert portion.number_text(scaled) == expected
 
 
+@pytest.mark.parametrize(("cell", "written", "value", "servings", "expected"), CASES["at"])
+def test_the_text_of_a_cell_at_a_number_of_servings(
+    cell: str, written: int, value: str, servings: int, expected: str
+) -> None:
+    assert portion.at(cell, written, value, servings) == expected
+
+
 @pytest.mark.parametrize("case", CASES["first_use"])
 def test_the_first_use_of_an_ingredient(case: dict[str, Any]) -> None:
     stock = [

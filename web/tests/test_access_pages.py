@@ -34,6 +34,10 @@ pytestmark = pytest.mark.django_db
 # 주소 이름의 갈래. 새 이름은 한 곳에 넣어야 한다.
 EDITING = {
     "add",
+    "add-meal",
+    "add-meal-recipe",
+    "plan-recipe",
+    "edit-meal",
     "edit-stock",
     "shopping",
     "finish-shopping",
@@ -161,9 +165,14 @@ def editing(house: House) -> dict[str, tuple[str, dict[str, str]]]:
     """고치는 주소마다 저장이 될 만한 POST 한 번."""
     stock = {"name": "계란", "amt": "count", "count": "1", "unit": "개", "place": "냉장"}
     info = {"name": "새 집", "people": "3", "version": "2"}
+    picked = {"servings": "2", "shown": "2", "when": "any", "request_key": "k-plan"}
     recipe = {"name": "새 이름", "servings": "3", "version": "1", "request_key": "k-recipe"}
     return {
         "add": ("/add/", stock | {"due": "", "request_key": "k-add"}),
+        "add-meal": ("/meals/add/", {}),
+        "add-meal-recipe": (f"/meals/add/{house.recipe}/", picked),
+        "plan-recipe": (f"/recipes/{house.recipe}/add-meal/", picked),
+        "edit-meal": (f"/meals/{house.meal}/edit/", picked | {"name": "찌개", "version": "1"}),
         "edit-stock": (f"/stock/{house.stock}/", {"intent": "remove", "version": "1"}),
         "shopping": ("/shopping/", {"name": "계란", "request_key": "k-quick"}),
         "finish-shopping": ("/shopping/finish/", {}),
@@ -225,6 +234,10 @@ def test_a_reader_is_refused_at_every_editing_address(house: House, name: str) -
         "/recipes/{recipe}/edit/",
         "/meals/{meal}/save-recipe/",
         "/meals/{meal}/done/",
+        "/meals/add/",
+        "/meals/add/{recipe}/",
+        "/recipes/{recipe}/add-meal/",
+        "/meals/{meal}/edit/",
         "/house/edit/",
     ],
 )
@@ -304,8 +317,9 @@ def test_the_family_screens_keep_their_controls(house: House) -> None:
     expected = {
         "/": ({"add", "edit-stock"}, set()),
         "/shopping/": ({"edit-shopping"}, {"shopping", "check-shopping", "finish-shopping"}),
-        f"/recipes/{house.recipe}/": ({"edit-recipe"}, {"delete-recipe"}),
-        f"/meals/{house.meal}/": ({"save-meal-recipe"}, {"delete-meal"}),
+        f"/recipes/{house.recipe}/": ({"edit-recipe", "plan-recipe"}, {"delete-recipe"}),
+        "/meals/": ({"add-meal"}, set()),
+        f"/meals/{house.meal}/": ({"save-meal-recipe", "edit-meal"}, {"delete-meal"}),
         "/log/changes/": (set(), {"undo"}),
         "/house/": ({"edit-home", "add-diner", "edit-diner"}, set()),
     }

@@ -1,4 +1,4 @@
-{% load assets %}<div class="sc-drawer-body" data-done>
+{% load assets %}<div class="sc-drawer-body" data-done data-ask{% if drawer.errors or drawer.failure %} data-dirty{% endif %}>
   <link rel="stylesheet" href="{% asset 'app/done.css' %}">
   {% if drawer.failure %}<div class="sc-alert sc-alert--error" role="alert" tabindex="-1"{% if not drawer.bad %} autofocus{% endif %}>{{ drawer.failure }}</div>{% endif %}
   <input type="hidden" name="version" value="{{ drawer.meal.version }}">
@@ -33,3 +33,4 @@
 </div>
 <div class="sc-drawer-foot"><span class="pt-push"></span><button class="sc-btn">기록하고 재고 줄이기</button></div>
 <script src="{% asset 'app/done.js' %}" defer></script>
+<script src="{% asset 'app/ask.js' %}" defer></script>

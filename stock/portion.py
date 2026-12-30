@@ -4,6 +4,7 @@
 `typed[칸] = [인분, 값]` 에 남긴다 — 처음 인분으로 돌아오면 적은 그대로가 된다. 입력과 답의 표는
 `stock/tests/portion_cases.json`."""
 
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from decimal import Decimal
 from fractions import Fraction
@@ -19,6 +20,8 @@ DEFAULT_UNIT = "개"
 # 재고에 없으면 줄이지 않는 것으로 보는 단위와 이름.
 SPOONS = frozenset({"큰술", "작은술", "컵", "꼬집"})
 WATER = "물"
+_KCAL = re.compile(r"[0-9]{1,9}")
+_COUNT = re.compile(r"[0-9]{1,9}(\.[0-9]{1,9})?")
 
 type Line = dict[str, Any]
 
@@ -69,6 +72,23 @@ def scaled_kcal(kcal: int, written: int, servings: int) -> int:
 
 def scaled_count(count: Decimal, written: int, servings: int) -> Decimal:
     return min(_two_places(Fraction(count) * servings / written), MAX_COUNT)
+
+
+def at(cell: str, written: int, value: str, servings: int) -> str:
+    """`written` 인분에 적은 칸(`amount`·`kcal`·`count`)의 글을 `servings` 인분으로. 셀 수 없는 글은
+    그대로다. 화면의 칸이 이 셈이다."""
+    if written == servings:
+        return value
+    if cell == "amount":
+        moved = scaled_amount(value, written, servings)
+        return value if moved is None else moved
+    if cell == "kcal":
+        if not _KCAL.fullmatch(value):
+            return value
+        return str(scaled_kcal(int(value), written, servings))
+    if not _COUNT.fullmatch(value):
+        return value
+    return number_text(scaled_count(Decimal(value), written, servings))
 
 
 def first_use(stock: Iterable[Held], name: str, amount: str) -> tuple[Decimal, str] | None:

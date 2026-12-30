@@ -6,7 +6,7 @@
     <h1 class="sc-page-head-title">식단</h1>
     {% if total %}<p class="sc-page-head-sub">{{ total }}개</p>{% endif %}
   </div>
-  {% if total and can_edit %}{% block meals_add %}{% endblock %}{% endif %}
+  {% if total and can_edit %}<div class="sc-page-head-actions"><a class="sc-btn" id="add-meal" href="{% url 'add-meal' %}"{% if notice.focus == 'add-meal' %} autofocus{% endif %}>레시피 골라 넣기</a></div>{% endif %}
 </header>
 {% if total %}
   <div class="pt-days">
@@ -29,7 +29,7 @@
 {% else %}
   <div class="pt-empty">
     <p>식단이 없습니다</p>
-    {% if can_edit %}{% if has_recipes %}{% block meals_first %}{% endblock %}{% else %}<p class="pt-hint">AI에게 「집에 있는 걸로 이번 주 저녁 세 번 짜 줘」라고 하세요</p>{% endif %}{% endif %}
+    {% if can_edit %}{% if has_recipes %}<a class="sc-btn" id="add-meal" href="{% url 'add-meal' %}"{% if notice.focus == 'add-meal' %} autofocus{% endif %}>레시피 골라 넣기</a>{% else %}<p class="pt-hint">AI에게 「집에 있는 걸로 이번 주 저녁 세 번 짜 줘」라고 하세요</p>{% endif %}{% endif %}
   </div>
 {% endif %}
 {% endblock %}

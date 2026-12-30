@@ -48,12 +48,28 @@ class Row:
     to_minutes: str = ""
     to_seconds: str = ""
     lines: list[Line] = field(default_factory=list)
+    # 식단 폼이 넣는 것마다 싣는 바탕과 아래의 말(`meal_lines.notes`). 레시피 폼은 비어 있다.
+    bases: list[str] = field(default_factory=list)
+    notes: list[object] = field(default_factory=list)
     text: str = ""
     until: str = ""
     errors: dict[str, list[str]] = field(default_factory=dict)
     # 초점을 받을 칸이나 단추. `line` 은 넣는 것의 몇 번째(1부터).
     focus: str = ""
     line: int = 0
+
+    @property
+    def noted(self) -> list[tuple[str, str, str, object]]:
+        """넣는 것의 (이름, 양, 바탕, 말)."""
+        return [
+            (
+                name,
+                amount,
+                self.bases[at] if at < len(self.bases) else "",
+                self.notes[at] if at < len(self.notes) else None,
+            )
+            for at, (name, amount) in enumerate(self.lines)
+        ]
 
     def sent(self) -> dict[str, object]:
         """`steps.check` 가 읽는 꼴. 비운 칸은 싣지 않는다."""
@@ -151,6 +167,7 @@ def _posted(post: QueryDict) -> list[Row]:
         names = post.getlist(f"s-{key}-in_name")
         amounts = post.getlist(f"s-{key}-in_amount")
         row.lines = list(zip(names, amounts, strict=False))
+        row.bases = post.getlist(f"s-{key}-in_basis")
         rows.append(row)
     return rows
 
@@ -214,6 +231,7 @@ def press(post: QueryDict, rows: list[Row]) -> str | None:
         row.focus, row.line = "in_name", len(row.lines)
     else:
         row.lines = [line for index, line in enumerate(row.lines, 1) if str(index) != number]
+        row.bases = [basis for index, basis in enumerate(row.bases, 1) if str(index) != number]
         row.focus, row.line = "add_in", 0
         if row.lines and number.isdigit():
             row.focus, row.line = "del_in", min(int(number), len(row.lines))
