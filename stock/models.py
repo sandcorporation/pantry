@@ -218,6 +218,10 @@ class Meal(TenantScoped):
     # 가져오거나 이 요리로 바꾼 때 본 레시피 내용의 지문.
     recipe_seen = models.JSONField(default=list, blank=True)
     status = models.CharField(max_length=4, choices=Status.choices, default=Status.LEFT)
+    # 완료가 만든 해 먹은 기록의 번호. 외래 키가 아니다 — 기록의 저장 꼴은 그대로 둔다.
+    cook_id = models.PositiveBigIntegerField(null=True, blank=True)
+    # 완료할 때 모자라거나 줄이지 못한 재료(`stock/cuts.py` 의 `Lacked` 칸).
+    lacked = models.JSONField(default=list, blank=True, db_default=[])
     version = models.PositiveIntegerField(default=1)
 
     class Meta:

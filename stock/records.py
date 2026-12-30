@@ -16,9 +16,9 @@ from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.perm.check import require
 
 from stock import steps as recipe_steps
-from stock.batches import COOK, HOME, RECIPE, STOCK, Draft, Target, Values
+from stock.batches import COOK, HOME, MEAL, RECIPE, STOCK, Draft, Target, Values
 from stock.kcal import KCAL_RANGE, MAX_KCAL, MIN_KCAL, per_serving
-from stock.models import CookLog, HomeInfo, Recipe
+from stock.models import CookLog, HomeInfo, Meal, Recipe
 from stock.steps import MAX_INGREDIENT_AMOUNT, MAX_ITEMS, MAX_NAME
 
 MAX_NOTE = 200
@@ -218,7 +218,7 @@ def required_text(
     return value
 
 
-def _note(note: str, wrong: dict[str, str]) -> str:
+def note_value(note: str, wrong: dict[str, str]) -> str:
     note = note.strip()
     if len(note) > MAX_NOTE:
         wrong["note"] = f"한 줄 평은 {MAX_NOTE}자까지입니다."
@@ -417,7 +417,7 @@ def _cook_values(change: AddCook | UpdateCook) -> Values:
     if change.menu is not None:
         values["menu"] = required_text(change.menu, "menu", "메뉴를", wrong)
     if change.note is not None:
-        values["note"] = _note(change.note, wrong)
+        values["note"] = note_value(change.note, wrong)
     if change.cooked_on is not None:
         values["cooked_on"] = change.cooked_on
     if wrong:
@@ -522,7 +522,11 @@ def apply(draft: Draft, change: RecordChange) -> None:
             cook = find_row(draft, COOK, CookLog, change.item_id, change.version)
             save_changed(draft, COOK, cook, _cook_values(change))
         case RemoveCook():
-            draft.delete(COOK, find_row(draft, COOK, CookLog, change.item_id, change.version))
+            cook = find_row(draft, COOK, CookLog, change.item_id, change.version)
+            # 식단에서 온 기록은 그 요리도 함께 지운다(명세 규칙 17).
+            for meal in Meal.objects.filter(cook_id=cook.pk):
+                draft.delete(MEAL, meal)
+            draft.delete(COOK, cook)
         case AddRecipe():
             draft.create(RECIPE, Recipe(**_recipe_values(change)))
         case UpdateRecipe():

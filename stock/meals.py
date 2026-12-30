@@ -429,7 +429,7 @@ def _add(draft: Draft, change: AddMeal) -> None:
     draft.create(MEAL, meal)
 
 
-def _left(draft: Draft, item_id: str, version: int) -> Meal:
+def left_meal(draft: Draft, item_id: str, version: int) -> Meal:
     """고치거나 지울 수 있는 요리. 상태를 먼저 본다 — 완료한 것은 버전도 올라 있다."""
     meal = find_row(draft, MEAL, Meal, item_id, None)
     if meal.status != Meal.Status.LEFT:
@@ -439,7 +439,7 @@ def _left(draft: Draft, item_id: str, version: int) -> Meal:
 
 
 def _update(draft: Draft, change: UpdateMeal) -> None:
-    meal = _left(draft, change.item_id, change.version)
+    meal = left_meal(draft, change.item_id, change.version)
     wrong: dict[str, str] = {}
     values: Values = {}
     if change.name is not None:
@@ -506,7 +506,7 @@ def apply(draft: Draft, change: MealChange) -> None:
         case UpdateMeal():
             _update(draft, change)
         case RemoveMeal():
-            draft.delete(MEAL, _left(draft, change.item_id, change.version))
+            draft.delete(MEAL, left_meal(draft, change.item_id, change.version))
         case SaveMealRecipe():
             _save_recipe(draft, change)
 

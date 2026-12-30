@@ -18,10 +18,13 @@ from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.core.scopes import has_scope
 from sandcorp_kit.perm.check import require
 
-from stock import access, batches, meals
+from stock import access, batches, completion, cuts, meals
 from stock.batches import MEAL, SHOPPING, STOCK, TARGETS, Draft, Saved, Target, Values
+from stock.completion import CompleteMeal as CompleteMeal
 
 # 다른 종류의 변경도 호출하는 쪽은 여기서 가져간다.
+from stock.cuts import ExtraUsed as ExtraUsed
+from stock.cuts import LineUsed as LineUsed
 from stock.meals import AddMeal as AddMeal
 from stock.meals import CountUse as CountUse
 from stock.meals import MealChange
@@ -169,7 +172,7 @@ class RemoveShopping:
 
 
 type ShoppingChange = AddShopping | UpdateShopping | RemoveShopping
-type AnyChange = StockChange | ShoppingChange | RecordChange | MealChange
+type AnyChange = StockChange | ShoppingChange | RecordChange | MealChange | CompleteMeal
 
 
 def _amount_data(values: Values, prefix: str = "") -> dict[str, object]:
@@ -327,11 +330,6 @@ def _amount(
 # ── 줄 찾기 ──────────────────────────────────────────────────────────────────
 
 
-def _use_order(item: StockItem) -> tuple[bool, date, date, int]:
-    """기한 이른 것부터, 기한 없는 줄은 맨 뒤."""
-    return (item.expires_on is None, item.expires_on or date.max, item.bought_on, item.pk)
-
-
 def _was_used_up(draft: Draft, item: StockItem) -> bool:
     """이 묶음 전부터 다 쓴 줄. 이 묶음이 다 쓴 줄은 거절할 때 지금 값을 알려 줘야 해 남긴다."""
     stored = draft.stored(STOCK, item)
@@ -395,7 +393,7 @@ def _use(draft: Draft, change: UseStock) -> None:
         if wrong:
             raise _Wrong(wrong)
         rows = StockItem.objects.filter(name=name).exclude(amount=Amount.NONE)
-        held = sorted((item for item in rows if not _was_used_up(draft, item)), key=_use_order)
+        held = sorted((item for item in rows if not _was_used_up(draft, item)), key=cuts.use_order)
         if not held:
             raise _Wrong({"name": "재고에 없습니다."}, conflict=True)
     else:
@@ -559,6 +557,20 @@ def _update_shopping(draft: Draft, change: UpdateShopping) -> None:
     _set(draft, SHOPPING, line, _stored_as(values, values.get("food", line.food)))
 
 
+def _complete(draft: Draft, change: CompleteMeal) -> None:
+    """남은 음식은 냉장의 새 줄이다(명세 규칙 16). 산 것이 아니라 장보기는 그대로다."""
+    if left := completion.apply(draft, change):
+        food = AddStock(
+            name=left.name,
+            place=StockItem.Place.FRIDGE,
+            amount=Amount.COUNT,
+            count=left.servings,
+            unit="인분",
+            bought_on=left.cooked_on,
+        )
+        _add(draft, food)
+
+
 def _apply(draft: Draft, change: AnyChange) -> None:
     match change:
         case AddStock():
@@ -577,6 +589,8 @@ def _apply(draft: Draft, change: AnyChange) -> None:
             draft.delete(SHOPPING, _line(draft, change.item_id, change.version))
         case AddMeal() | UpdateMeal() | RemoveMeal() | SaveMealRecipe():
             meals.apply(draft, change)
+        case CompleteMeal():
+            _complete(draft, change)
         case _:
             apply_record(draft, change)
 
