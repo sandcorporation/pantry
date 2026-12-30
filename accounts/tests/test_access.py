@@ -177,7 +177,7 @@ def test_the_permission_is_changed_on_the_web_only_with_a_known_value(
     assert _roles(family) == {"family"}
     token = idp.token("owner")
     names = {t["name"] for t in rpc("tools/list", token=token).json()["result"]["tools"]}
-    assert len(names) == 7
+    assert len(names) == 8
 
 
 # ── 초대 ─────────────────────────────────────────────────────────────────────
