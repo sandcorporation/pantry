@@ -5,6 +5,9 @@
 
 대상 종류를 더하려면 `version` 칸이 있는 모델의 `Target` 을 `TARGETS` 에 넣는다. 저장·되돌리기·
 전후 기록은 그대로 쓴다.
+
+`TARGETS` 에 없는 대상(뒤 버전이 저장한 것)은 `known()` 이 가른다. 읽을 때는 그 변경을 빼고, 그런
+줄이 하나라도 든 묶음은 되돌리지 않는다. 쓰기는 오류다.
 """
 
 import hashlib
@@ -117,6 +120,10 @@ SHOPPING = Target(
     once="name",
 )
 TARGETS = {target.key: target for target in (STOCK, SHOPPING, COOK, RECIPE, HOME)}
+
+
+def known(change: Change) -> bool:
+    return change.target in TARGETS
 
 
 def _plain(value: object) -> object:
@@ -236,6 +243,7 @@ def saved_of(batch: Batch) -> Saved:
     changes = tuple(
         RowChange(change.target, change.target_id, change.before, change.after)
         for change in Change.objects.filter(batch=batch).order_by("pk")
+        if known(change)
     )
     return Saved(batch.pk, changes)
 
@@ -322,6 +330,8 @@ class Standing:
     first: tuple[int, ...]
     # 값은 같아도 되돌리면 겹치는 이름(남의 줄이 가졌다).
     taken: str
+    # 모르는 대상의 줄이 있다. 그러면 위의 셋은 보지 않고 비운다.
+    unknown: bool
 
 
 def _undone_by(batch_id: int, undos: Mapping[int, Sequence[int]]) -> int | None:
@@ -373,9 +383,12 @@ def standings(changes: Mapping[int, Sequence[Change]]) -> dict[int, Standing]:
         row = rows.get((change.target, change.target_id))
         return not target.same(change.after, None if row is None else target.snapshot(row))
 
+    unknown = {number for number, mine in changes.items() if not all(map(known, mine))}
+    # 모르는 대상이 든 묶음에서 견줄 줄. 하나도 없다 — 일부만 보고 가르지 않는다.
+    judged = {number: [] if number in unknown else mine for number, mine in changes.items()}
     differing = {
         number: {(c.target, c.target_id) for c in mine if differs(c)}
-        for number, mine in changes.items()
+        for number, mine in judged.items()
     }
     oldest = min(changes)
     undos = _undos(oldest)
@@ -388,7 +401,7 @@ def standings(changes: Mapping[int, Sequence[Change]]) -> dict[int, Standing]:
             touched.setdefault((key, row_id), []).append((number, undoes))
 
     found = {}
-    for number, mine in changes.items():
+    for number, mine in judged.items():
         after = {
             (other, undoes)
             for row in differing[number]
@@ -408,6 +421,7 @@ def standings(changes: Mapping[int, Sequence[Change]]) -> dict[int, Standing]:
             differs=bool(differing[number]),
             first=tuple(sorted(first, reverse=True)),
             taken=next((name for name in names if name), ""),
+            unknown=number in unknown,
         )
     return found
 
@@ -423,6 +437,7 @@ def undone_by(batch: Batch) -> Batch | None:
 
 
 CHANGED = "지금 값이 달라 되돌릴 수 없습니다."
+UNKNOWN = "여기서 볼 수 없는 변경이 있어 되돌릴 수 없습니다."
 
 
 def name_taken(name: str) -> str:
@@ -432,6 +447,8 @@ def name_taken(name: str) -> str:
 def revert(draft: Draft, batch: Batch) -> None:
     """`batch` 가 바꾼 줄을 이전 값으로. 지금 값이 하나라도 다르면 아무것도 안 바꾼다."""
     standing = _standing(batch)
+    if standing.unknown:
+        raise UndoBlocked(UNKNOWN, [])
     if standing.differs:
         if (undo := standing.undone_by) is not None:
             raise UndoBlocked(f"이미 되돌렸습니다. 다시 살리려면 되돌릴 묶음 번호: {undo}", [undo])
