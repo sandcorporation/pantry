@@ -190,6 +190,53 @@ class Recipe(TenantScoped):
         return per_serving(self.ingredients, self.servings)
 
 
+class Meal(TenantScoped):
+    """식단의 한 줄(요리 하나). 레시피에서 가져와도 복사본이라 서로 따로 바뀐다."""
+
+    class Slot(models.TextChoices):
+        BREAKFAST = "아침", "아침"
+        LUNCH = "점심", "점심"
+        DINNER = "저녁", "저녁"
+        UNSET = "", "안 정함"
+
+    class Status(models.TextChoices):
+        LEFT = "left", "남음"
+        DONE = "done", "완료"
+
+    # 비면 「언제든」. 끼니는 날짜가 있을 때만.
+    planned_on = models.DateField(null=True, blank=True)
+    slot = models.CharField(max_length=2, choices=Slot.choices, blank=True, default="")
+    name = models.CharField(max_length=50)
+    servings = models.PositiveSmallIntegerField()
+    # 레시피와 같은 꼴에 재료마다 `use`(쓸 재고)를 더한다. 재료와 순서의 넣는 것에는 직접 적은
+    # 인분과 값이 지금과 다를 때 `typed` 가 붙는다(`stock/portion.py`).
+    ingredients = models.JSONField(default=list, blank=True)
+    steps = models.JSONField(default=list, blank=True)
+    # 가져온 레시피의 번호와 그때의 버전. 외래 키가 아니다 — 레시피를 지워도 이 줄은 안 바뀐다.
+    recipe_id = models.PositiveBigIntegerField(null=True, blank=True)
+    recipe_version = models.PositiveIntegerField(null=True, blank=True)
+    # 가져오거나 이 요리로 바꾼 때 본 레시피 내용의 지문.
+    recipe_seen = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=4, choices=Status.choices, default=Status.LEFT)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [  # noqa: RUF012
+            models.CheckConstraint(
+                condition=Q(planned_on__isnull=False) | Q(slot=""),
+                name="stock_meal_slot_needs_date",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def kcal(self) -> PerServing:
+        """1인분 열량."""
+        return per_serving(self.ingredients, self.servings)
+
+
 class HomeInfo(TenantScoped):
     """집마다 한 줄. 이름은 `Tenant.name` 에만 두고 여기서 읽고 쓴다."""
 

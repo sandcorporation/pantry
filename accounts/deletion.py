@@ -34,7 +34,7 @@ from sandcorp_kit.perm.models import Invite, Role, RoleAssignment
 from accounts import departure
 from accounts.homes import lock_home
 from accounts.models import EmptyHome
-from stock.models import Batch, Change, CookLog, HomeInfo, Recipe, ShoppingItem, StockItem
+from stock.models import Batch, Change, CookLog, HomeInfo, Meal, Recipe, ShoppingItem, StockItem
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +51,7 @@ HOME_TABLES: tuple[tuple[type[models.Model], str], ...] = (
     (ShoppingItem, "tenant"),
     (CookLog, "tenant"),
     (Recipe, "tenant"),
+    (Meal, "tenant"),
     (HomeInfo, "tenant"),
     (EmptyHome, "tenant"),
     (SlotBinding, "tenant"),

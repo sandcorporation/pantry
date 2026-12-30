@@ -28,7 +28,16 @@ from sandcorp_kit.core.principal import Principal
 
 from accounts.homes import lock_home
 from stock import access
-from stock.models import Batch, Change, CookLog, HomeInfo, Recipe, ShoppingItem, StockItem
+from stock.models import (
+    Batch,
+    Change,
+    CookLog,
+    HomeInfo,
+    Meal,
+    Recipe,
+    ShoppingItem,
+    StockItem,
+)
 
 type Values = dict[str, Any]
 
@@ -99,6 +108,23 @@ STOCK = Target(
 )
 COOK = Target("cook", CookLog, ("cooked_on", "menu", "note"))
 RECIPE = Target("recipe", Recipe, ("name", "servings", "ingredients", "steps"))
+MEAL = Target(
+    "meal",
+    Meal,
+    (
+        "planned_on",
+        "slot",
+        "name",
+        "servings",
+        "ingredients",
+        "steps",
+        "recipe_id",
+        "recipe_version",
+        "status",
+    ),
+    # 레시피로 저장할 때 묶음 밖에서 더한다 — 되돌려도 본 적 있는 내용은 「바뀐」 것이 아니다.
+    loose=("recipe_seen",),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +145,7 @@ SHOPPING = Target(
     loose=("checked",),
     once="name",
 )
-TARGETS = {target.key: target for target in (STOCK, SHOPPING, COOK, RECIPE, HOME)}
+TARGETS = {target.key: target for target in (STOCK, SHOPPING, COOK, RECIPE, HOME, MEAL)}
 
 
 def known(change: Change) -> bool:

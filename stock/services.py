@@ -18,11 +18,21 @@ from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.core.scopes import has_scope
 from sandcorp_kit.perm.check import require
 
-from stock import access, batches
-from stock.batches import SHOPPING, STOCK, TARGETS, Draft, Saved, Target, Values
-from stock.models import Amount, Batch, Change, ShoppingItem, StockItem, amount_text
+from stock import access, batches, meals
+from stock.batches import MEAL, SHOPPING, STOCK, TARGETS, Draft, Saved, Target, Values
 
 # 다른 종류의 변경도 호출하는 쪽은 여기서 가져간다.
+from stock.meals import AddMeal as AddMeal
+from stock.meals import CountUse as CountUse
+from stock.meals import MealChange
+from stock.meals import MealIngredient as MealIngredient
+from stock.meals import NoUse as NoUse
+from stock.meals import RemoveMeal as RemoveMeal
+from stock.meals import SaveMealRecipe as SaveMealRecipe
+from stock.meals import StateUse as StateUse
+from stock.meals import UpdateMeal as UpdateMeal
+from stock.meals import Use as Use
+from stock.models import Amount, Batch, Change, ShoppingItem, StockItem, amount_text
 from stock.records import AddCook as AddCook
 from stock.records import AddDiner as AddDiner
 from stock.records import AddRecipe as AddRecipe
@@ -38,13 +48,18 @@ from stock.records import UpdateHome as UpdateHome
 from stock.records import UpdateRecipe as UpdateRecipe
 from stock.records import Wrong as _Wrong
 from stock.records import apply as apply_record
+from stock.values import (
+    MAX_COUNT,
+    MIN_COUNT,
+    count_value,
+    keep_days_value,
+    place_value,
+    unit_value,
+)
+from stock.values import MAX_NAME as MAX_NAME
+from stock.values import MAX_UNIT as MAX_UNIT
 
-MAX_NAME = 50
-MAX_UNIT = 10
-MAX_COUNT = Decimal(9999)
-MIN_COUNT = Decimal("0.01")
 MAX_REQUEST_KEY = 100
-MAX_KEEP_DAYS = 3650
 # MCP 의 더하기가 겹침으로 보는 「최근에 들어온」 날수(한국 날짜).
 RECENT_DAYS = 3
 UNSET_PLACE = "안 정함"
@@ -154,7 +169,7 @@ class RemoveShopping:
 
 
 type ShoppingChange = AddShopping | UpdateShopping | RemoveShopping
-type AnyChange = StockChange | ShoppingChange | RecordChange
+type AnyChange = StockChange | ShoppingChange | RecordChange | MealChange
 
 
 def _amount_data(values: Values, prefix: str = "") -> dict[str, object]:
@@ -212,6 +227,8 @@ def data_of(target: str, row_id: str, values: Values) -> dict[str, object]:
         return row_data(row_id, values)
     if target == SHOPPING.key:
         return shopping_data(row_id, values)
+    if target == MEAL.key:
+        return meals.meal_data(row_id, values)
     return record_data(TARGETS[target], row_id, values)
 
 
@@ -296,18 +313,6 @@ def _name(name: str, wrong: dict[str, str]) -> str:
     return name
 
 
-def _count(count: Decimal | None, minimum: Decimal, wrong: dict[str, str]) -> Decimal | None:
-    if count is None or not count.is_finite():
-        wrong["count"] = "개수를 적어 주세요."
-    elif count > MAX_COUNT:
-        wrong["count"] = f"{MAX_COUNT} 이하로 적어 주세요."
-    elif count < minimum:
-        wrong["count"] = "1 이상 적어 주세요." if minimum else "0 이상 적어 주세요."
-    else:
-        return count.quantize(MIN_COUNT)
-    return count
-
-
 def _amount(
     amount: str, count: Decimal | None, unit: str, minimum: Decimal, wrong: dict[str, str]
 ) -> tuple[Decimal | None, str]:
@@ -316,16 +321,7 @@ def _amount(
         wrong["amount"] = "양이 틀렸습니다."
     if amount != Amount.COUNT:
         return None, ""
-    count, unit = _count(count, minimum, wrong), unit.strip() or "개"
-    if len(unit) > MAX_UNIT:
-        wrong["unit"] = f"단위는 {MAX_UNIT}자까지입니다."
-    return count, unit
-
-
-def _place(place: str, wrong: dict[str, str]) -> str:
-    if place not in StockItem.Place.values:
-        wrong["place"] = "보관할 곳이 틀렸습니다."
-    return place
+    return count_value(count, minimum, wrong), unit_value(unit, wrong)
 
 
 # ── 줄 찾기 ──────────────────────────────────────────────────────────────────
@@ -362,7 +358,7 @@ def _set(draft: Draft, target: Target, row: TenantScoped, values: dict[str, obje
 def _add(draft: Draft, change: AddStock) -> StockItem:
     wrong: dict[str, str] = {}
     name = _name(change.name, wrong)
-    place = _place(change.place, wrong)
+    place = place_value(change.place, wrong)
     if change.expires_on is None and change.expires_estimated:
         wrong["expires"] = "날짜를 골라 주세요."
     count, unit = _amount(change.amount, change.count, change.unit, MIN_COUNT, wrong)
@@ -412,7 +408,7 @@ def _use(draft: Draft, change: UseStock) -> None:
 
 def _use_count(draft: Draft, change: UseStock, held: list[StockItem]) -> None:
     wrong: dict[str, str] = {}
-    wanted = _count(change.count, MIN_COUNT, wrong)
+    wanted = count_value(change.count, MIN_COUNT, wrong)
     if wrong or wanted is None:
         raise _Wrong(wrong)
     counted = [item for item in held if item.count is not None]
@@ -450,7 +446,7 @@ def _update(draft: Draft, change: UpdateStock) -> None:
     if change.name is not None:
         values["name"] = _name(change.name, wrong)
     if change.place is not None:
-        values["place"] = _place(change.place, wrong)
+        values["place"] = place_value(change.place, wrong)
     if change.amount is not None:
         count, unit = _amount(change.amount, change.count, change.unit, Decimal(0), wrong)
         values |= {"amount": change.amount, "count": count, "unit": unit}
@@ -519,11 +515,9 @@ def _shopping_values(
         count, unit = _amount(change.amount, change.count, change.unit, MIN_COUNT, wrong)
         values |= {"amount": change.amount, "count": count, "unit": unit}
     if change.place is not None:
-        values["place"] = _place(change.place, wrong)
+        values["place"] = place_value(change.place, wrong)
     if change.keep_days is not None:
-        if not 1 <= change.keep_days <= MAX_KEEP_DAYS:
-            wrong["keep_days"] = f"1 이상 {MAX_KEEP_DAYS} 이하로 적어 주세요."
-        values["keep_days"] = change.keep_days
+        values["keep_days"] = keep_days_value(change.keep_days, wrong)
     return values
 
 
@@ -581,6 +575,8 @@ def _apply(draft: Draft, change: AnyChange) -> None:
             _update_shopping(draft, change)
         case RemoveShopping():
             draft.delete(SHOPPING, _line(draft, change.item_id, change.version))
+        case AddMeal() | UpdateMeal() | RemoveMeal() | SaveMealRecipe():
+            meals.apply(draft, change)
         case _:
             apply_record(draft, change)
 
@@ -595,6 +591,8 @@ def _label(change: AnyChange) -> str:
     if name := getattr(change, "name", None) or getattr(change, "menu", None):
         return str(name).strip()
     item_id = getattr(change, "item_id", None)
+    if isinstance(change, AddMeal):
+        return "식단"
     return f"id {item_id}" if item_id else ""
 
 

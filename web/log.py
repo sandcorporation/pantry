@@ -17,15 +17,16 @@ from sandcorp_kit.core.context import current_tenant, current_tenant_or_none
 from sandcorp_kit.perm.check import current_principal
 
 from stock import access, history, records
-from stock.batches import COOK, HOME, RECIPE, SHOPPING, STOCK, RowChange
+from stock.batches import COOK, HOME, MEAL, RECIPE, SHOPPING, STOCK, RowChange
 from stock.history import Entry
 from stock.kcal import PerServing
-from stock.models import Amount, amount_text
+from stock.models import Amount, Meal, amount_text
 from stock.services import UNSET_PLACE
 
 PAGE = 50
 # 묶음에서 바로 보이는 줄 수.
 SHOWN = 5
+WEEKDAYS = "월화수목금토일"
 HOME_LABELS = [
     ("name", "이름"),
     ("people", "인원"),
@@ -52,6 +53,17 @@ def day_name(day: date) -> str:
         return "어제"
     text = f"{day.month}월 {day.day}일"
     return text if day.year == today.year else f"{day.year}년 {text}"
+
+
+def _when(meal: Row) -> str:
+    """요리의 「언제」: 「1월 3일 (일) 저녁」. 날짜가 없으면 「언제든」."""
+    if meal["planned_on"] is None:
+        return "언제든"
+    day = date.fromisoformat(meal["planned_on"])
+    text = f"{day.month}월 {day.day}일 ({WEEKDAYS[day.weekday()]})"
+    if day.year != localdate(now()).year:
+        text = f"{day.year}년 {text}"
+    return text if meal["slot"] == Meal.Slot.UNSET.label else f"{text} {meal['slot']}"
 
 
 # ── 품목의 전후 ──────────────────────────────────────────────────────────────
@@ -143,6 +155,14 @@ def _edited(target: str, before: Row, after: Row) -> list[Part]:
             parts += _kcal_parts(before["ingredients"], after["ingredients"])
         if before["steps"] != after["steps"]:
             parts.append((None, "순서 고침"))
+    elif target == MEAL.key:
+        pairs.append((before["name"], after["name"]))
+        pairs.append((_when(before), _when(after)))
+        pairs.append((f"{before['servings']}인분", f"{after['servings']}인분"))
+        if before["ingredients"] != after["ingredients"]:
+            parts.append((None, "재료 고침"))
+        if before["steps"] != after["steps"]:
+            parts.append((None, "순서 고침"))
     elif target == COOK.key:
         pairs.append((before["menu"], after["menu"]))
         pairs.append((before["note"] or "평 없음", after["note"] or "평 없음"))
@@ -164,7 +184,7 @@ def _edited(target: str, before: Row, after: Row) -> list[Part]:
                 parts.append((None, "식재료로 바꿈" if after["food"] else "식재료 아님"))
     said = [pair for pair in pairs if pair[0] != pair[1]] + parts
     # 이제 안 쓰는 칸만 고친 옛 레시피 묶음에는 보일 전후가 없다.
-    return said or ([(None, "고침")] if target == RECIPE.key else said)
+    return said or ([(None, "고침")] if target in (RECIPE.key, MEAL.key) else said)
 
 
 def _joined(values: list[str]) -> str:
@@ -238,11 +258,42 @@ def _lines(change: RowChange, undo: bool, replaced: set[str]) -> list[Line]:
             words = [(None, "해 먹음")]
         elif target == RECIPE.key:
             words = [(None, "다시 넣음" if undo else "저장")]
+        elif target == MEAL.key:
+            words = [(None, f"{'다시 넣음' if undo else '식단 넣음'} · {_when(after)}")]
         else:
             words = [(None, " · ".join(_added(target, after, undo)))]
     else:
         words = _edited(target, before, after)
     return [Line(label, prefix, tuple(words))]
+
+
+def _moved_to_anytime(change: RowChange) -> bool:
+    """날짜를 비우기만 했다."""
+    before, after = change.before, change.after
+    if before is None or after is None:
+        return False
+    if before["planned_on"] is None or after["planned_on"] is not None:
+        return False
+    moved = {"planned_on", "slot", "version"}
+    return all(before[key] == after[key] for key in before.keys() - moved)
+
+
+def _meals_title(changes: Sequence[RowChange]) -> str:
+    """식단 요리만 바꾼 묶음."""
+    first = changes[0]
+    row = first.after or first.before
+    assert row is not None
+    verbs = {"넣음" if c.before is None else "지움" if c.after is None else "고침" for c in changes}
+    if len(changes) > 1:
+        if verbs == {"넣음"}:
+            return f"식단에 요리 {len(changes)}개 넣음"
+        said = verbs.pop() if len(verbs) == 1 else "고침"
+        return f"{row['name']} 외 {len(changes) - 1}개 {said}"
+    if first.before is None:
+        return f"{row['name']} 식단에 넣음"
+    if first.after is None:
+        return f"{row['name']} 식단에서 지움"
+    return f"{row['name']} {'언제든으로 옮김' if _moved_to_anytime(first) else '식단 고침'}"
 
 
 def _title(changes: Sequence[RowChange]) -> str:
@@ -263,6 +314,8 @@ def _title(changes: Sequence[RowChange]) -> str:
     cooks = [change for change in changes if change.target == COOK.key]
     if cooks:
         return f"{named(cooks[0])} {verb(cooks[0], '해 먹음', '기록 고침', '기록 지움')}"
+    if all(change.target == MEAL.key for change in changes):
+        return _meals_title(changes)
     stocked = [c for c in changes if c.target == STOCK.key and c.before is None]
     bought = any(c.target == SHOPPING.key and c.after is None for c in changes)
     if stocked and (len(stocked) > 1 or bought):

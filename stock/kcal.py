@@ -49,7 +49,7 @@ def per_serving(ingredients: Sequence[Mapping[str, object]], servings: int) -> P
     return PerServing(_half_up(Fraction(sum(known), servings)), len(known) < len(ingredients))
 
 
-def _quantity(amount: str) -> tuple[Fraction, str] | None:
+def quantity(amount: str) -> tuple[Fraction, str] | None:
     """「숫자 하나 + 단위」로 읽히는 양. 애매하면 짐작하지 않고 None."""
     found = _AMOUNT.fullmatch(amount.strip())
     if found is None:
@@ -69,7 +69,7 @@ def _quantity(amount: str) -> tuple[Fraction, str] | None:
 def scaled(kcal: int, before: str, after: str) -> int | None:
     """양을 `before` 에서 `after` 로 바꾼 재료의 열량. 두 양이 「숫자 하나 + 같은 단위」로 읽히지
     않거나 옛 양이 0 이거나 결과가 상한을 넘으면 None."""
-    old, new = _quantity(before), _quantity(after)
+    old, new = quantity(before), quantity(after)
     if old is None or new is None or old[1] != new[1] or old[0] == 0:
         return None
     total = _half_up(kcal * new[0] / old[0])

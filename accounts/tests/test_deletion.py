@@ -41,6 +41,7 @@ def _home_with_everything(idp: Idp, sub: str, name: str) -> tuple[User, User]:
             services.AddShopping("우유"),
             services.AddCook(menu="찌개"),
             services.AddRecipe(name="찌개", servings=2),
+            services.AddMeal(name="찌개"),
         ]
         services.apply_changes(principal, records)
         invites.accept(web_principal(family), invites.create(principal).token)
@@ -79,7 +80,8 @@ def test_deleting_a_home_removes_only_its_rows(idp: Idp) -> None:
 
     assert not Tenant.objects.filter(pk=mine.pk).exists()
     assert set(_rows(mine).values()) == {0}
-    filled = ("StockItem", "ShoppingItem", "CookLog", "Recipe", "HomeInfo", "Batch", "Change")
+    filled = ["StockItem", "ShoppingItem", "CookLog", "Recipe", "Meal", "HomeInfo"]
+    filled += ["Batch", "Change"]
     assert _rows(theirs) == kept and kept["kit_perm.Invite"]
     assert all(kept[f"stock.{name}"] for name in filled)
     for person in (owner, family):
