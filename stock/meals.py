@@ -16,7 +16,7 @@ from sandcorp_kit.core.errors import NotFound
 from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.perm.check import require
 
-from stock import portion
+from stock import portion, shortage
 from stock.batches import MEAL, RECIPE, Draft, Values
 from stock.kcal import per_serving
 from stock.models import Amount, HomeInfo, Meal, Recipe, StockItem
@@ -53,6 +53,9 @@ CHANGED_RECIPE = (
 NO_DATE = "날짜 없이 끼니만 정할 수 없습니다."
 BAD_SLOT = "끼니는 아침, 점심, 저녁 중 하나로 적어 주세요."
 DATE_WITH_ANYTIME = "언제든으로 옮길 때는 날짜를 적지 않습니다."
+UNFIT = (
+    "재고와 단위가 다르거나 「조금」으로만 있습니다. 지금 재고의 단위로 적거나 상태로 적어 주세요."
+)
 # 상태로 적는 「쓰고 난 상태」.
 STATES = (Amount.PLENTY, Amount.LITTLE, Amount.NONE)
 SLOT_ORDER = (Meal.Slot.BREAKFAST, Meal.Slot.LUNCH, Meal.Slot.DINNER, Meal.Slot.UNSET)
@@ -275,9 +278,11 @@ def _content(
     *,
     by_ai: bool,
     wrong: dict[str, str],
+    told: list[tuple[str, Mapping[str, Any]]],
 ) -> tuple[list[Any], list[Any]]:
     """저장할 재료 줄과 순서. `previous_*` 는 지금 인분으로 맞춘 앞 내용이다(새로 적는 요리의
-    순서는 None). 안 보낸 쪽은 앞 내용 그대로다."""
+    순서는 None). 안 보낸 쪽은 앞 내용 그대로다. `told` 에는 AI 가 새로 적은 개수의 쓸 재고를
+    (재료 이름, 쓸 재고)로 담는다."""
     queues: defaultdict[str, deque[Mapping[str, Any]]] = defaultdict(deque)
     for line in previous_lines:
         queues[line["name"]].append(line)
@@ -326,8 +331,34 @@ def _content(
         use, count_typed = _use_of(sent.use, old, stored, stock, by_ai=by_ai, wrong=wrong)
         if count_typed:
             typed["count"] = count_typed
+        if by_ai and isinstance(sent.use, CountUse):
+            before = old["use"] if old else None
+            if not (before and _same_count(use, before)):
+                told.append((stored["name"], use))
         lines.append({**stored, "use": use, **({"typed": typed} if typed else {})})
     return lines, steps
+
+
+def _refuse_unfit(told: Sequence[tuple[str, Mapping[str, Any]]]) -> None:
+    """AI 가 적은 개수가 재고의 단위와 맞지 않으면 저장하지 않고 지금 재고 줄을 알려 준다(규칙 7).
+
+    재고에 없거나 「없음」·0개뿐인 재료는 막지 않는다."""
+    if not told:
+        return
+    names = {use["name"] for _, use in told}
+    held: defaultdict[str, list[StockItem]] = defaultdict(list)
+    for item in StockItem.objects.filter(name__in=names).order_by("pk"):
+        held[item.name].append(item)
+    unfit = [
+        (line, use["name"])
+        for line, use in told
+        if shortage.mismatched(held[use["name"]], use["unit"])
+    ]
+    if unfit:
+        reason = " ".join(f"「{line}」의 쓸 재고: {UNFIT}" for line, _ in unfit)
+        found = dict.fromkeys(name for _, name in unfit)
+        rows = shortage.live(item for name in found for item in held[name])
+        raise Wrong({"ingredients": reason}, rows, True)
 
 
 def _when(planned_on: date | None, slot: str, wrong: dict[str, str]) -> None:
@@ -404,6 +435,7 @@ def _add(draft: Draft, change: AddMeal) -> None:
         previous_lines, previous_steps = portion.rescaled(
             copied, source.steps, source.servings, target
         )
+    told: list[tuple[str, Mapping[str, Any]]] = []
     lines, steps = _content(
         sent_lines,
         sent_steps,
@@ -412,9 +444,11 @@ def _add(draft: Draft, change: AddMeal) -> None:
         stock,
         by_ai=change.by_ai,
         wrong=wrong,
+        told=told,
     )
     if wrong:
         raise Wrong(wrong)
+    _refuse_unfit(told)
     meal = Meal(
         planned_on=change.planned_on,
         slot=change.slot,
@@ -460,6 +494,7 @@ def _update(draft: Draft, change: UpdateMeal) -> None:
 
     target = meal.servings if "servings" in wrong else servings
     previous = portion.rescaled(meal.ingredients, meal.steps, meal.servings, target)
+    told: list[tuple[str, Mapping[str, Any]]] = []
     values["ingredients"], values["steps"] = _content(
         change.ingredients,
         change.steps,
@@ -467,9 +502,11 @@ def _update(draft: Draft, change: UpdateMeal) -> None:
         _stock(change.by_ai),
         by_ai=change.by_ai,
         wrong=wrong,
+        told=told,
     )
     if wrong:
         raise Wrong(wrong)
+    _refuse_unfit(told)
     save_changed(draft, MEAL, meal, values)
 
 

@@ -241,6 +241,44 @@ class Meal(TenantScoped):
         return per_serving(self.ingredients, self.servings)
 
 
+class MealCheck(TenantScoped):
+    """담아 둔(체크한) 식단 줄. (재고 이름, 처음 필요했던 단위)마다 한 줄이다.
+
+    식단 줄은 저장하지 않고 `stock.shortage` 가 셈한다. 묶음의 대상이 아니다."""
+
+    name = models.CharField(max_length=50)
+    # 상태로 적은 재료의 줄은 빈 글.
+    need_unit = models.CharField(max_length=10, blank=True, default="")
+    # 이 체크가 채운 필요. 산 단위를 바꿔도 그대로다. 상태의 줄은 비어 있다.
+    need = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    # 실제로 산 값.
+    amount = models.CharField(max_length=7, choices=Amount.choices)
+    count = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    unit = models.CharField(max_length=10, blank=True, default="")
+    # None 은 정하지 않음 — 같은 이름의 재고를 따른다. 빈 글은 「안 정함」을 고른 것이다.
+    place = models.CharField(  # noqa: DJ001
+        max_length=2, choices=StockItem.Place.choices, null=True, blank=True
+    )
+    keep_days = models.PositiveIntegerField(null=True, blank=True)
+    # 담을 때 모자랐던 요리의 번호. 외래 키가 아니다 — 요리를 지워도 이 줄은 남는다.
+    meal_ids = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        constraints = [  # noqa: RUF012
+            models.UniqueConstraint(
+                fields=["tenant", "name", "need_unit"], name="stock_mealcheck_once"
+            ),
+            models.CheckConstraint(
+                condition=Q(amount="count", count__isnull=False)
+                | (~Q(amount="count") & Q(count__isnull=True)),
+                name="stock_mealcheck_count_only_for_count",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class HomeInfo(TenantScoped):
     """집마다 한 줄. 이름은 `Tenant.name` 에만 두고 여기서 읽고 쓴다."""
 

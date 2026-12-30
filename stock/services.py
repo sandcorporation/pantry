@@ -18,7 +18,7 @@ from sandcorp_kit.core.principal import Principal
 from sandcorp_kit.core.scopes import has_scope
 from sandcorp_kit.perm.check import require
 
-from stock import access, batches, completion, cuts, meals
+from stock import access, batches, completion, cuts, meal_shopping, meals, shortage
 from stock.batches import MEAL, SHOPPING, STOCK, TARGETS, Draft, Saved, Target, Values
 from stock.completion import CompleteMeal as CompleteMeal
 
@@ -262,6 +262,10 @@ class ChangesConflict(Conflict, _Problems):
 
 
 def _row_line(row: dict[str, Any]) -> str:
+    if "meal_ids" in row:  # 식단 줄
+        count = row["count"]
+        said = "" if count is None else f" {Decimal(str(count)).normalize():f}{row['unit']}"
+        return f"{row['name']}{said}"
     if "amount" not in row:
         # 값은 `.problems` 의 `rows` 에만 싣는다 — 문장에는 「못 먹는 것」이 들지 않는다.
         return f"[id {row['id']}, version {row['version']}] {row.get('name') or row.get('menu')}"
@@ -638,6 +642,7 @@ def _take_off_shopping(draft: Draft, changes: Sequence[AnyChange]) -> None:
     for line in ShoppingItem.objects.filter(name__in=bought - asked):
         if str(line.pk) not in edited:
             draft.delete(SHOPPING, line)
+    meal_shopping.drop(bought)
 
 
 # ── 쓰기와 읽기 ──────────────────────────────────────────────────────────────
@@ -779,34 +784,77 @@ class Finished:
     stocked: tuple[dict[str, object], ...]
     # 식재료가 아니라 목록에서만 빠진 줄(`shopping_row` 모양).
     dropped: tuple[dict[str, object], ...]
+    # `stocked` 가운데 식단 줄에서 들어간 줄의 id.
+    planned: tuple[str, ...] = ()
+
+
+def _bought(line: ShoppingItem | meal_shopping.Purchase, today: date) -> AddStock:
+    """산 줄을 재고에 들이는 꼴. 보관 일수가 있으면 기한을 어림한다."""
+    days = line.keep_days
+    return AddStock(
+        name=line.name,
+        place=line.place,
+        amount=line.amount,
+        count=line.count,
+        unit=line.unit,
+        expires_on=None if days is None else today + timedelta(days=days),
+        expires_estimated=days is not None,
+        bought_on=today,
+    )
 
 
 def finish_shopping(principal: Principal) -> Finished:
-    """체크한 줄을 한 묶음으로 옮긴다. 식재료는 재고에 들이고, 모두 목록에서 뺀다."""
+    """체크한 줄(식단 줄 포함)을 한 묶음으로 옮긴다. 식재료는 재고에 들이고, 모두 목록에서 뺀다."""
     with batches.writing(principal, access.WRITE) as draft:
         lines = ShoppingItem.objects.select_for_update().filter(checked=True).order_by("pk")
         today = localdate(now())
-        stocked: list[StockItem] = []
+        stocked = [_add(draft, _bought(line, today)) for line in meal_shopping.take(draft)]
+        planned = tuple(str(item.pk) for item in stocked)
         dropped: list[dict[str, object]] = []
         for line in lines:
             if line.food:
-                days = line.keep_days
-                bought = AddStock(
-                    name=line.name,
-                    place=line.place,
-                    amount=line.amount,
-                    count=line.count,
-                    unit=line.unit,
-                    expires_on=None if days is None else today + timedelta(days=days),
-                    expires_estimated=days is not None,
-                    bought_on=today,
-                )
-                stocked.append(_add(draft, bought))
+                stocked.append(_add(draft, _bought(line, today)))
             else:
                 dropped.append(shopping_row(line))
             draft.delete(SHOPPING, line)
         saved = draft.commit()
-    return Finished(saved.batch, tuple(stock_row(item) for item in stocked), tuple(dropped))
+    rows = tuple(stock_row(item) for item in stocked)
+    return Finished(saved.batch, rows, tuple(dropped), planned)
+
+
+# ── 식단 줄 ──────────────────────────────────────────────────────────────────
+# 셈과 읽기는 `stock.meal_shopping`. 체크·풀기·산 값 고치기는 `check_shopping` 처럼 묶음이 아니다.
+
+
+def check_meal_line(
+    principal: Principal, name: str, need_unit: str, seen: Decimal | None
+) -> shortage.Line:
+    """식단 줄을 담는다. `seen` 은 화면이 보고 있던 양(상태의 줄은 None)이고, 지금 셈과 다르면
+    저장하지 않고 지금 줄을 `ChangesConflict` 로 알려 준다."""
+    with batches.writing(principal, access.WRITE):
+        try:
+            return meal_shopping.check(principal, name, need_unit, seen)
+        except meal_shopping.Changed as changed:
+            rows = tuple(map(meal_shopping.line_data, changed.lines))
+            problem = Problem(0, name, "count", meal_shopping.CHANGED, rows)
+            raise _rejection([problem], conflict=True) from None
+
+
+def uncheck_meal_line(principal: Principal, name: str, need_unit: str) -> None:
+    with batches.writing(principal, access.WRITE):
+        meal_shopping.uncheck(name, need_unit)
+
+
+def edit_meal_check(
+    principal: Principal, name: str, need_unit: str, bought: meal_shopping.Bought
+) -> shortage.Line:
+    """담은 식단 줄의 실제로 산 양·단위·보관할 곳·보관 일수를 바꾼다."""
+    with batches.writing(principal, access.WRITE):
+        try:
+            return meal_shopping.edit(principal, name, need_unit, bought)
+        except _Wrong as wrong:
+            problems = [Problem(0, name, key, reason) for key, reason in wrong.fields.items()]
+            raise _rejection(problems, conflict=False) from None
 
 
 # ── 재고 ─────────────────────────────────────────────────────────────────────
