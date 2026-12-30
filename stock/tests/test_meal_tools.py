@@ -90,7 +90,8 @@ def _amounts(token: str) -> dict[str, tuple[str, float | None]]:
 
 
 def _named(token: str, name: str) -> dict[str, Any]:
-    (found,) = [meal for meal in _pantry(token)["meals"] if meal["name"] == name]
+    meals: list[dict[str, Any]] = _pantry(token)["meals"]
+    (found,) = [meal for meal in meals if meal["name"] == name]
     return found
 
 
