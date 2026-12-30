@@ -112,7 +112,7 @@ class MealIngredient:
     # None 은 짝지은 줄의 것. 새 줄이면 화면의 저장은 처음 값(규칙 3), AI 는 줄이지 않음.
     use: Use | None = None
     # 화면이 셈에 쓴 바탕: 칸(`amount`·`kcal`·`count`) → [직접 적은 인분, 값]. 인분이 저장하는
-    # 인분이면 바탕을 버린다. 안 보낸 칸은 서비스가 앞 줄에서 잇는다.
+    # 인분이거나 비례하지 못하는 양이면 바탕을 버린다. 안 보낸 칸은 서비스가 앞 줄에서 잇는다.
     typed: Mapping[str, Sequence[object]] | None = None
 
 
@@ -292,7 +292,9 @@ def _rebased(
         written, value = basis
         if not isinstance(written, int) or not 0 < written <= MAX_PEOPLE:
             continue
-        if written == servings:
+        unread = cell == "amount" and portion.scaled_amount(str(value), written, servings) is None
+        # 비례하지 못한 양은 저장하면 그 인분의 것이 된다.
+        if written == servings or unread:
             out.pop(cell, None)
         elif portion.at(cell, written, str(value), servings) == str(current[cell]):
             out[cell] = [written, int(str(value)) if isinstance(current[cell], int) else str(value)]

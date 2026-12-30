@@ -370,6 +370,7 @@ def test_a_recipe_changed_since_is_overwritten_only_after_asking_again(
     assert records.get_recipe(me, source).name == "시골 된장찌개"
     assert "식단에 넣은 뒤 이 레시피가 바뀌었습니다." in shown and "그래도 바꾸기" in shown
     assert "원래 레시피 시골 된장찌개" in words(shown)
+    assert "data-ask data-dirty>" in shown
 
     url = f"/meals/{number}/save-recipe/"
     again = web.post(url, hidden(shown, url) | {"name": "된장찌개", "to": "old"})
@@ -398,6 +399,18 @@ def test_a_completed_meal_is_saved_as_a_recipe(me: Principal, web: Client) -> No
     assert '<h2 class="sc-drawer-title"' in page(web, f"/meals/{number}/save-recipe/")
     assert press(web, number, "new", name="두부조림").status_code == 302
     assert [found.name for found in records.list_recipes(me)] == ["두부조림"]
+
+
+def test_the_save_recipe_drawer_asks_before_closing(me: Principal, web: Client) -> None:
+    """닫을 때 묻기(`ask.js`)는 `data-ask` 에 붙고, `data-dirty` 면 고치지 않아도 묻는다."""
+    number = meal(me, "두부조림")
+    url = f"/meals/{number}/save-recipe/"
+
+    shown = page(web, url)
+    assert "data-ask>" in shown and "app/ask.js" in shown
+
+    refused = web.post(url, hidden(shown, url) | {"to": "new", "name": " "})
+    assert "data-ask data-dirty>" in refused.content.decode()
 
 
 def test_a_blank_name_and_a_stale_meal_save_nothing(me: Principal, web: Client) -> None:

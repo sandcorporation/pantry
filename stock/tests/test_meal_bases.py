@@ -61,6 +61,24 @@ def test_a_basis_that_does_not_give_the_saved_value_is_dropped(owner: Principal)
     assert "typed" not in _meal(meal_id).ingredients[0]
 
 
+def test_no_basis_is_kept_for_an_amount_that_cannot_be_scaled(owner: Principal) -> None:
+    """저장하면 그 양은 저장한 인분의 것이다."""
+    meal_id = _id(_save(owner, services.AddMeal(name="국", servings=4)))
+    basis: dict[str, tuple[int, object]] = {"amount": (2, "약간")}
+    line = _line("소금", "약간", services.NoUse(), typed=basis)
+    step = {"text": "뿌린다", "ingredients": [{"name": "소금", "amount": "약간"}]}
+    bases = [{"ingredients": [{"name": "소금", "amount": "약간", "typed": basis}]}]
+
+    _save(
+        owner,
+        services.UpdateMeal(meal_id, 1, ingredients=[line], steps=[step], step_bases=bases),
+    )
+
+    meal = _meal(meal_id)
+    assert "typed" not in meal.ingredients[0]
+    assert "typed" not in meal.steps[0]["ingredients"][0]
+
+
 def test_a_recipe_changed_after_it_was_picked_is_not_added(owner: Principal) -> None:
     recipe = _recipe(owner)
     seen = meals.recipe_digest(recipe)

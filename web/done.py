@@ -139,6 +139,8 @@ class Row:
     error: str
     # 「줄이지 않음」 재료라 뒤에 둔다.
     keep: bool
+    # 그 재료를 그대로 두는 동안의 지금 재고. 아니면 빈 글.
+    stays: str
 
 
 def _text(cut: Cut, value: Decimal | str | None) -> str:
@@ -244,10 +246,11 @@ def _sheet(
         dropped = ""
         if line in typed and typed[line].edited and typed[line].name == cut.name and not own:
             dropped = DROPPED
+        stays = held[cut.name] if use["type"] == "none" and not absent and off else ""
+        change = [f"지금 {before}", "줄이지 않음" if same else with_ro(said_after)]
         said = [
             cut.name,
-            f"지금 {before}",
-            "줄이지 않음" if same else with_ro(said_after),
+            *([f"재고 {stays}", "그대로 둠"] if stays else change),
             f"{short} 모자람" if short else "",
             "재고에 없음" if absent else "",
             say,
@@ -276,6 +279,7 @@ def _sheet(
                 default_off=default_off,
                 error=errors.get(f"uses.{line}", ""),
                 keep=use["type"] == "none",
+                stays=stays,
             )
         )
     rows.sort(key=lambda row: row.keep)

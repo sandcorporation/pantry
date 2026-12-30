@@ -178,9 +178,38 @@ def test_s9_an_ingredient_not_in_stock_is_listed_and_said_in_the_result(
     html = page(web, url(number))
     done = web.post(url(number), Form(html).data, follow=True).content.decode()
 
-    assert "재고에 없음: 참깨" in drawer(html)
+    assert "재고에 없음 · 장보기에 안 넣음: 참깨" in drawer(html)
     assert said(html) == ["두부, 지금 없음, 줄이지 않음, 재고에 없음"]
     assert "두부가 재고에 없었음" in done
+
+
+def test_a_line_that_is_not_cut_says_the_stock_is_left_as_it_is(me: Principal, web: Client) -> None:
+    have(me, "간장", "plenty")
+    have(me, "참기름", much="1", unit="병")
+    have(me, "두부", much="2", unit="모")
+    lines = [
+        meals.MealIngredient("간장", "2큰술", use=meals.NoUse()),
+        meals.MealIngredient("참기름", "1큰술", use=meals.NoUse()),
+        meals.MealIngredient("두부", "1모", use=count("두부")),
+    ]
+    number = int(apply(me, meals.AddMeal(name="두부조림", ingredients=lines)))
+
+    html = page(web, url(number))
+
+    assert said(html) == [
+        "두부, 지금 2모, 1모로",
+        "간장, 재고 넉넉함, 그대로 둠",
+        "참기름, 재고 1병, 그대로 둠",
+    ]
+    assert "간장 재고 넉넉함 · 그대로 둠" in drawer(html)
+    assert "참기름 재고 1병 · 그대로 둠" in drawer(html)
+
+    # 쓴 양을 적으면 앞뒤 값이 보이고, 사람이 「줄이지 않기」를 켠 줄은 「그대로」다.
+    sent = opened(web, number) | {"count.1": "1", "off.2": "1", "js": "1", "preview": "1"}
+    del sent["off.1"]
+    shown = words(web.post(url(number), sent).content.decode())
+    assert "참기름, 지금 1병, 0병으로" in shown and "1병 → 0병" in shown
+    assert "두부, 지금 2모, 줄이지 않음" in shown and "2모 그대로" in shown
 
 
 def test_s11_leftover_servings_become_fridge_stock(me: Principal, web: Client) -> None:

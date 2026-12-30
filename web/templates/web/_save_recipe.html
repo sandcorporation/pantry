@@ -1,4 +1,4 @@
-<div class="sc-drawer-body">
+{% load assets %}<div class="sc-drawer-body" data-ask{% if drawer.form.failure or drawer.form.name_error %} data-dirty{% endif %}>
   {# 입력 칸의 Enter 는 첫 제출 단추를 누른다. 막힌 단추를 앞에 두면 어느 쪽도 눌리지 않는다. #}
   {% if drawer.source %}<button disabled hidden></button>{% endif %}
   {% if drawer.form.failure %}<div class="sc-alert sc-alert--error" role="alert" tabindex="-1" autofocus>{{ drawer.form.failure }}</div>{% endif %}
@@ -20,3 +20,4 @@
 {% else %}
   <div class="sc-drawer-foot"><button class="sc-btn" name="to" value="new">새 레시피로 저장</button></div>
 {% endif %}
+<script src="{% asset 'app/ask.js' %}" defer></script>

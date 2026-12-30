@@ -204,6 +204,9 @@ def add_list(request: HttpRequest) -> HttpResponse:
 
 def _recipe_lines(principal: Principal, recipe: Recipe, servings: int) -> list[meal_lines.Line]:
     copied, _ = meals.from_recipe(recipe, services.list_stock(principal), servings)
+    for line in copied:
+        # 비례하지 못한 양도 레시피의 인분으로 적은 것이다. 이 바탕을 보고 화면이 확인을 청한다.
+        line.setdefault("typed", {}).setdefault("amount", [recipe.servings, line["amount"]])
     return [meal_lines.from_stored(line, servings, str(at)) for at, line in enumerate(copied, 1)]
 
 
@@ -413,9 +416,12 @@ def _use_text(line: Mapping[str, Any]) -> str:
         return f"{line['name']} 그대로"
     other = "" if use["name"] == line["name"] else f"({use['name']})"
     if use["type"] == "count":
-        return f"{line['name']}{other} {use['count']}{use['unit']}"
-    bought = " 사야 함" if use["buy"] else ""
-    return f"{line['name']}{other} → {Amount(use['left']).label}{bought}"
+        said = f"{use['count']}{use['unit']}"
+    else:
+        said = f"→ {Amount(use['left']).label}{' 사야 함' if use['buy'] else ''}"
+    days = use.get("keep_days")
+    kept = [use.get("place"), None if days is None else f"보관 {days}일"]
+    return " · ".join(filter(None, [f"{line['name']}{other} {said}", *kept]))
 
 
 def _mine_use(line: meal_lines.Line, use: meals.Use | None) -> dict[str, Any]:
@@ -426,6 +432,8 @@ def _mine_use(line: meal_lines.Line, use: meals.Use | None) -> dict[str, Any]:
         said = {"type": "count", "name": use.name, "count": count, "unit": use.unit}
     elif isinstance(use, meals.StateUse):
         said = {"type": "state", "name": use.name, "left": use.left, "buy": use.buy}
+    if isinstance(use, meals.CountUse | meals.StateUse):
+        said |= {"place": use.place, "keep_days": use.keep_days}
     return {"name": line.name.strip(), "use": said}
 
 

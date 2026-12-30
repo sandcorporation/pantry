@@ -269,6 +269,20 @@ def test_a_bought_state_can_be_counted_instead() -> None:
     assert lines(saved) == ["✓대파 2단"]
 
 
+def test_the_bought_drawer_asks_before_closing() -> None:
+    """닫을 때 묻기(`ask.js`)는 `data-ask` 에 붙고, `data-dirty` 면 고치지 않아도 묻는다."""
+    web, user = signed_in()
+    meal(user, "두부조림", tofu())
+    press(web)
+    url = edit_url(page(web.get("/shopping/")))
+
+    shown = page(web.get(url))
+    assert "data-ask>" in shown and "app/ask.js" in shown
+
+    refused = web.post(url, {"amt": "count", "count": "두", "unit": "모"})
+    assert "data-ask data-dirty>" in page(refused)
+
+
 @pytest.mark.parametrize("gone", ["unchecked", "finished"])
 def test_editing_a_line_that_is_gone_says_so(gone: str) -> None:
     web, user = signed_in()

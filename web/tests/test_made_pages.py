@@ -49,6 +49,7 @@ def test_s13_the_log_opens_how_it_was_made_and_saves_it_as_a_recipe(
     drawer = page(web, f"/log/{cook}/save-recipe/")
     assert f'data-close="/log/{cook}/#save-recipe"' in drawer
     assert " data-over-menu open>" in drawer
+    assert "data-ask>" in drawer and "app/ask.js" in drawer
     version = str(meals.get_meal(me, number).version)
     sent = {"to": "new", "name": "두부찌개", "version": version, "request_key": "k"}
     done = web.post(f"/log/{cook}/save-recipe/", sent)

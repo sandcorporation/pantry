@@ -7,7 +7,7 @@
   {% if drawer.rows or drawer.away %}<div class="sc-field" role="group" aria-labelledby="cut-l">
     <span class="sc-field-label" id="cut-l">재고</span>
     {% if drawer.rows %}<div class="pt-cuts">{% for row in drawer.rows %}{% include "web/_done_row.html" %}{% endfor %}</div>{% endif %}
-    {% if drawer.away %}<p class="pt-muted">재고에 없음: {{ drawer.away }}</p>{% endif %}
+    {% if drawer.away %}<p class="pt-muted">재고에 없음 · 장보기에 안 넣음: {{ drawer.away }}</p>{% endif %}
   </div>{% endif %}
   <div class="sc-field">
     <label class="sc-field-label" for="f-day">해 먹은 날</label>

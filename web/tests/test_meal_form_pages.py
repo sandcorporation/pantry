@@ -4,6 +4,7 @@
 import re
 from collections.abc import Iterator
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -179,6 +180,63 @@ def test_scaling_down_and_back_returns_the_written_amounts(me: Principal, web: C
     assert (form.all("ingredient_amount"), form.all("use_count"), form.all("ingredient_kcal")) == (
         first
     )
+
+
+def marks(html: str) -> int:
+    """보이는 「양을 확인해 주세요」의 수."""
+    return html.count('<span class="sc-tone-warning" data-look>')
+
+
+def seasoned(me: Principal, servings: int) -> int:
+    """읽히지 않는 양이 재료에 둘, 순서에 하나인 레시피."""
+    lines = [
+        records.Ingredient("두부", "1모 반"),
+        records.Ingredient("대파", "2대"),
+        records.Ingredient("소금", "약간"),
+    ]
+    salt = {"name": "소금", "amount": "약간"}
+    steps = [{"method": "손질", "ingredients": [salt], "text": "썬다"}]
+    return int(apply(me, records.AddRecipe(f"{servings}인분 국", servings, lines, steps)))
+
+
+def test_unread_amounts_are_marked_from_the_first_screen(me: Principal, web: Client) -> None:
+    """레시피는 4인분, 집은 2인."""
+    recipe = seasoned(me, 4)
+    assert marks(page(web, f"/meals/add/{recipe}/")) == 2
+    assert marks(page(web, f"/recipes/{recipe}/add-meal/")) == 2
+    assert marks(page(web, f"/meals/add/{seasoned(me, 2)}/")) == 0
+
+    form = sheet(web, f"/meals/add/{recipe}/")
+    form.set("date", "")
+    form.set("servings", "4")
+    response = form.send(web)
+    assert marks(body(response)) == 0
+    form = parsed(response)
+    form.set("servings", "3")
+    assert marks(body(form.send(web))) == 2
+
+
+def test_the_mark_is_gone_once_the_meal_is_saved(me: Principal, web: Client) -> None:
+    form = sheet(web, f"/meals/add/{seasoned(me, 2)}/")
+    form.set("servings", "4")
+    assert form.send(web).status_code == 302
+    number = only_meal(me).pk
+    assert marks(page(web, f"/meals/{number}/edit/")) == 0
+
+    form = sheet(web, f"/meals/{number}/edit/")
+    form.set("servings", "6")
+    form.set("name", "")
+    response = form.send(web)
+    # 저장하기 전에는 재료와 순서에 보인다.
+    assert marks(body(response)) == 3
+    form = parsed(response)
+    form.set("name", "국")
+    assert form.send(web).status_code == 302
+    assert marks(page(web, f"/meals/{number}/edit/")) == 0
+
+    version = meals.get_meal(me, number).version
+    apply(me, meals.UpdateMeal(str(number), version, servings=3, by_ai=True))
+    assert marks(page(web, f"/meals/{number}/edit/")) == 0
 
 
 def test_an_unfinished_number_of_servings_leaves_the_ingredients(
@@ -518,11 +576,35 @@ def test_another_persons_edit_is_compared_with_mine(me: Principal, web: Client) 
     shown = words(body(response))
     assert "이름 가족: 두부전골 내 값: 두부찌개" in shown
     assert "저녁 내 값:" in shown and "점심" in shown
-    assert "두부 1모, 대파 → 조금, 소금 그대로 내 값: 두부 2모, 대파 → 조금, 소금 그대로" in shown
+    kept = "대파 → 조금 · 냉장 · 보관 7일, 소금 그대로"
+    assert f"두부 1모, {kept} 내 값: 두부 2모, {kept}" in shown
     clash = parsed(response)
     assert clash.send(web, ("keep", "mine")).status_code == 302
     found = meals.get_meal(me, number)
     assert (found.name, found.slot, uses(found)[0][2]) == ("두부찌개", "점심", "두부 2모")
+
+
+@pytest.mark.parametrize("name", ["두부찌개", "두부전골"], ids=["untouched", "renamed"])
+def test_the_comparison_shows_where_and_how_long_to_keep(
+    me: Principal, web: Client, name: str
+) -> None:
+    """보관할 곳과 보관 일수만 달라도 다른 것이다."""
+    number = planned(me)
+    form = sheet(web, f"/meals/{number}/edit/")
+    form.set("name", name)
+    lines = [
+        meals.MealIngredient("두부", use=meals.CountUse("두부", Decimal(1), "모", "냉동", 30)),
+        meals.MealIngredient("대파"),
+        meals.MealIngredient("소금"),
+    ]
+    apply(me, meals.UpdateMeal(str(number), 1, ingredients=lines, by_ai=True))
+
+    response = form.send(web)
+
+    assert response.status_code == 409
+    kept = "대파 → 조금 · 냉장 · 보관 7일, 소금 그대로"
+    said = f"쓸 재고 가족: 두부 1모 · 냉동 · 보관 30일, {kept} 내 값: 두부 1모, {kept}"
+    assert said in words(body(response))
 
 
 def test_keeping_their_values_saves_nothing(me: Principal, web: Client) -> None:

@@ -1,5 +1,5 @@
-{% with form=drawer.form bad=drawer.form.first_error %}
-<div class="sc-drawer-body">
+{% load assets %}{% with form=drawer.form bad=drawer.form.first_error %}
+<div class="sc-drawer-body" data-ask{% if drawer.failure or form.errors %} data-dirty{% endif %}>
   {% if drawer.failure %}<div class="sc-alert sc-alert--error" role="alert">{{ drawer.failure }}</div>{% endif %}
   <div class="sc-field">
     {% if drawer.amounts %}
@@ -42,4 +42,5 @@
   <span class="pt-push"></span>
   <button class="sc-btn">저장</button>
 </div>
+<script src="{% asset 'app/ask.js' %}" defer></script>
 {% endwith %}
