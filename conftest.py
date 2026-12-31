@@ -14,10 +14,12 @@ from collections.abc import Generator
 from typing import Any, cast
 
 import pytest
-from django.test import TransactionTestCase
 from pytest_django import DjangoDbBlocker
 
 from config.test_db_template import existing_template
+
+# `transaction=True` 시험의 뒤처리는 키트가 한다 — 쓴 표만 비우고, 못 하면 전체 flush.
+pytest_plugins = ["sandcorp_kit.core.db_testing"]
 
 _CPU_LIMIT_SECONDS = float(os.environ.get("TEST_CPU_LIMIT", "1.0"))
 _DEADLINE = float(os.environ.get("TEST_DEADLINE", "0"))
@@ -120,77 +122,6 @@ def django_db_modify_db_settings(django_db_modify_db_settings_parallel_suffix: N
     database = cast("dict[str, Any]", settings.DATABASES["default"])
     if template := existing_template(database):
         database.setdefault("TEST", {})["TEMPLATE"] = template
-
-
-# ── transactional 시험의 뒤처리: 쓴 표만 비운다 ─────────────────────────────────────────────
-# Django 는 `transaction=True` 시험 뒤에 모든 표를 TRUNCATE 하고 post_migrate 를 다시
-# 돈다. 여기서는 마이그레이션 직후의 표 내용과 견줘 달라진 표만 비운다. 처음부터 행이 있던 표
-# (ContentType·권한 등)가 달라졌으면 Django 의 전체 flush 로 돌아간다 — 끝 상태는 늘 같다.
-
-
-def _fingerprints(tables: list[str]) -> dict[str, str]:
-    from django.db import connection
-
-    quote = connection.ops.quote_name
-    query = " UNION ALL ".join(
-        f"SELECT %s, coalesce(md5(string_agg(t::text, ',' ORDER BY t::text)), '') "
-        f"FROM {quote(table)} t"
-        for table in tables
-    )
-    with connection.cursor() as cursor:
-        cursor.execute(query, tables)
-        return dict(cursor.fetchall())
-
-
-def _flush_written(baseline: dict[str, str]) -> bool:
-    """달라진 표를 비워 마이그레이션 직후로 되돌렸으면 True."""
-    from django.db import connection
-
-    now = _fingerprints(list(baseline))
-    dirty = [table for table, value in now.items() if value != baseline[table]]
-    if any(baseline[table] for table in dirty):
-        return False
-    if not dirty:
-        return True
-    names = ", ".join(connection.ops.quote_name(table) for table in dirty)
-    with connection.cursor() as cursor:
-        cursor.execute(f"TRUNCATE {names} CASCADE")
-    return _fingerprints(list(baseline)) == baseline
-
-
-_baseline: dict[str, str] = {}
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _fast_flush() -> Generator[None]:
-    # pytest-django 의 DB 뒤처리가 어느 순서로 끝나든 걸려 있게 session 동안 갈아 둔다.
-    full = TransactionTestCase._fixture_teardown  # type: ignore[attr-defined]
-
-    def teardown(case: TransactionTestCase) -> None:
-        if _baseline and _flush_written(_baseline):
-            return
-        full(case)
-        # post_migrate 가 행을 새 id 로 다시 만든다 — 다음 transactional 시험이 새로 기억한다.
-        _baseline.clear()
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(TransactionTestCase, "_fixture_teardown", teardown)
-        yield
-
-
-@pytest.fixture(autouse=True)
-def _remember_migrated_tables(request: pytest.FixtureRequest) -> None:
-    """첫 transactional 시험이 쓰기 전의 표 내용을 기억한다."""
-    marker = request.node.get_closest_marker("django_db")
-    transactional = marker is not None and marker.kwargs.get("transaction")
-    if transactional and not _baseline:
-        request.getfixturevalue("django_db_setup")
-        with request.getfixturevalue("django_db_blocker").unblock():
-            from django.db import connection
-
-            _baseline.update(
-                _fingerprints(connection.introspection.django_table_names(only_existing=True))
-            )
 
 
 @pytest.fixture

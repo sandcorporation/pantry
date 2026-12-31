@@ -481,7 +481,7 @@ requires-dist = [
     { name = "django", specifier = ">=6.0,<6.1" },
     { name = "gunicorn", specifier = ">=23" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3" },
-    { name = "sandcorp-kit", extras = ["auth", "ninja", "mcp"], git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.23.0" },
+    { name = "sandcorp-kit", extras = ["auth", "ninja", "mcp"], git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.24.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -757,8 +757,8 @@ wheels = [
 
 [[package]]
 name = "sandcorp-kit"
-version = "0.23.0"
-source = { git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.23.0#2a9bbbfad896fc68e8dcc2013803f17f1cc300db" }
+version = "0.24.0"
+source = { git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.24.0#611e69c9ff51cbbf3ef399403b425aeed6a3209b" }
 dependencies = [
     { name = "django" },
 ]
