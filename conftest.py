@@ -98,12 +98,14 @@ def _isolated_kit() -> Generator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _forget_security_log(django_db_blocker: DjangoDbBlocker) -> None:
-    """보안 기록은 별도 연결로 커밋돼 롤백 뒤에도 남는다 — 앞 시험의 것을 지운다."""
+def _forget_security_log(django_db_blocker: DjangoDbBlocker) -> Generator[None]:
+    """보안 기록은 별도 연결로 커밋돼 롤백 뒤에도 남는다 — 쓴 시험이 끝날 때 지운다.
+    다음 시험의 준비에서 지우면 그 삭제가 다음 transactional 시험의 쓰기로 잡힌다."""
     global _security_writes_seen
     from sandcorp_kit.audit.security import separate_writes
     from sandcorp_kit.audit.testing import forget_committed_security_log
 
+    yield
     if separate_writes() == _security_writes_seen:
         return
     with django_db_blocker.unblock():
