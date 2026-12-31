@@ -30,7 +30,7 @@ from stock import meals, portion, records, services, steps
 from stock.models import Amount, Meal, Recipe
 from web import meal_lines, recipes, step_rows
 from web import meals as pages
-from web.forms import DATE_MISSING
+from web.forms import DATE_MISSING, key_after
 from web.notices import NOTICE, SAVE_FAILED, tell
 from web.refusal import edit_screen
 from web.words import with_eul
@@ -330,6 +330,7 @@ def _add(request: HttpRequest, recipe_id: int, *, from_recipe: bool) -> HttpResp
             _problems(form, error.problems)
         except Conflict as error:
             form.failure, status = str(error), 409
+            form.request_key = key_after(error, form.request_key)
         except DatabaseError:
             form.failure, status = SAVE_FAILED, 503
         else:
@@ -616,6 +617,7 @@ def edit(request: HttpRequest, meal_id: int) -> HttpResponse:
             _problems(form, error.problems)
         except Conflict as error:
             form.failure, status = str(error), 409
+            form.request_key = key_after(error, form.request_key)
         except DatabaseError:
             form.failure, status = SAVE_FAILED, 503
         else:

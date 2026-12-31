@@ -4,7 +4,7 @@
 적는 동안의 「지금 → 바뀔 양」도 같은 셈을 서버에서 다시 받는다(`web/static/app/done.js`)."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -28,6 +28,7 @@ from stock.batches import MEAL, STOCK, Saved
 from stock.cuts import Cut, LineUsed, Result, live
 from stock.models import Amount, Meal
 from stock.portion import number_text
+from web.forms import key_after
 from web.meals import _gone, _listed, _page, _render, _version
 from web.notices import NOTICE, SAVE_FAILED, tell
 from web.refusal import edit_screen
@@ -461,6 +462,7 @@ def _save(request: HttpRequest, principal: Principal, meal: Meal) -> HttpRespons
         failure = " ".join(reason for name, reason in errors.items() if name not in placed)
     except Conflict as error:
         failure = str(error)
+        sent = replace(sent, request_key=key_after(error, sent.request_key))
     except DatabaseError:
         failure, status = SAVE_FAILED, 503
     else:

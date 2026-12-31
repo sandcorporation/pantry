@@ -324,13 +324,21 @@ def digest(changes: Sequence[Any]) -> str:  # Any: 변경 dataclass
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+class RequestUndone(Conflict):
+    """그 요청 키로 저장한 묶음이 지금 되돌려져 있다. 다시 저장하려면 새 키로 보낸다."""
+
+
 def replay(principal: Principal, request_key: str, request_digest: str) -> Saved | None:
-    """이 사람이 이 집에서 그 키로 저장한 결과. `writing()` 안에서 부른다."""
+    """이 사람이 이 집에서 그 키로 저장한 결과. `writing()` 안에서 부른다.
+
+    그 묶음이 되돌려져 있으면 `RequestUndone` — 보낸 내용이 달라도 같다."""
     if not request_key or principal.user_id is None:
         return None
     batch = Batch.objects.filter(actor_id=int(principal.user_id), request_key=request_key).first()
     if batch is None:
         return None
+    if _undone_by(batch.pk, _undos(batch.pk)) is not None:
+        raise RequestUndone("이 요청으로 저장한 것은 되돌렸습니다. 아무것도 저장하지 않았습니다.")
     if batch.request_digest != request_digest:
         raise Conflict("이 요청 키는 다른 내용에 이미 썼습니다. 아무것도 저장하지 않았습니다.")
     return saved_of(batch)
