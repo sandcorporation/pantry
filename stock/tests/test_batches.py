@@ -203,6 +203,34 @@ def test_a_resent_request_key_saves_once_and_gives_the_first_result(token: str) 
 
 
 @pytest.mark.django_db
+def test_the_key_of_an_undone_request_is_a_tool_error(token: str) -> None:
+    first = _apply(token, _add("두부", 2, "모"), request_key="k-1")
+    _undo(token, first["batch"])
+
+    again = _refused(token, _add("두부", 2, "모"), request_key="k-1")
+    other = _refused(token, _add("우유"), request_key="k-1")
+
+    said = "이 요청으로 저장한 것은 되돌렸습니다. 아무것도 저장하지 않았습니다."
+    assert (again["error"], again["message"]) == ("conflict", said)
+    assert other["message"] == said
+    assert _counts(token) == []
+    assert _batches() == 2
+
+
+@pytest.mark.django_db
+def test_a_request_whose_undo_was_undone_gives_the_first_result(token: str) -> None:
+    first = _apply(token, _add("두부", 2, "모"), request_key="k-1")
+    undone = _undo(token, first["batch"])
+    _undo(token, undone["batch"])
+
+    again = _apply(token, _add("두부", 2, "모"), request_key="k-1")
+
+    assert again == first
+    assert _counts(token) == [("두부", 2.0, "모")]
+    assert _batches() == 3
+
+
+@pytest.mark.django_db
 def test_the_key_of_a_failed_request_is_not_remembered(token: str) -> None:
     _refused(token, _use(name="두부", count=1), request_key="k-1")
 

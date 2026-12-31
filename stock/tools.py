@@ -76,8 +76,7 @@ def _missing(meal: Meal, tally: shortage.Tally) -> list[dict[str, object]]:
             "short": None if usage.short is None else float(usage.short),
             "unit": usage.unit if usage.short is not None else "",
         }
-        # 셈과 목록은 따로 읽는다 — 그사이 생기거나 바뀐 요리에서 멈추지 않는다.
-        for line, usage in zip(meal.ingredients, tally.meals.get(meal.pk, ()), strict=False)
+        for line, usage in zip(meal.ingredients, tally.meals[meal.pk], strict=True)
         if usage.state in shortage.MISSING
     ]
 
@@ -122,7 +121,7 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
     home = records.row_of(HOME, records.home_info(who))
     del home["id"]
     cooked = records.list_cooked(who, since=today - timedelta(days=COOKED_DAYS))
-    tally = meal_shopping.tally(who)
+    left, tally = meal_shopping.left_with_tally(who)
     return {
         "today": today.isoformat(),
         "access": {
@@ -134,7 +133,7 @@ def get_pantry(context: ToolContext, args: NoArgs) -> dict[str, object]:
         "stock": [services.stock_row(item) for item in services.list_stock(who)],
         "recent": [services.stock_row(item) for item in services.list_recent_stock(who)],
         "shopping": [services.shopping_row(line) for line in services.list_shopping(who)],
-        "meals": [_meal_row(meal, tally) for meal in meals.list_meals(who)],
+        "meals": [_meal_row(meal, tally) for meal in left],
         "meal_shopping": [
             {
                 **meal_shopping.line_data(line),

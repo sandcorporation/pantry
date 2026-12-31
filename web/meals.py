@@ -1,6 +1,7 @@
 """식단 화면: 목록, 요리 하나, 지우기, 언제든으로 옮기기, 레시피에도 저장.
 
-쓰기는 `stock.services.apply_changes` 를, 모자란 재료의 셈은 `stock.meal_shopping.tally` 를 부른다.
+쓰기는 `stock.services.apply_changes` 를 부른다.
+요리와 모자란 재료의 셈은 `stock.meal_shopping` 에서 한 번에 읽는다.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -108,10 +109,9 @@ def _day(day: date, rows: Sequence[Row], today: date) -> Day:
 
 
 def _listed(principal: Principal) -> dict[str, object]:
-    listed = meals.list_meals(principal)
+    listed, tally = meal_shopping.left_with_tally(principal)
     if not listed:
         return {"total": 0, "has_recipes": bool(records.list_recipes(principal))}
-    tally = meal_shopping.tally(principal)
     today = localdate(now())
     past: list[Row] = []
     anytime: list[Row] = []
@@ -120,7 +120,7 @@ def _listed(principal: Principal) -> dict[str, object]:
         row = Row(
             meal,
             tally.missing(meal.pk),
-            sum(usage.state == shortage.State.CHECK for usage in tally.meals.get(meal.pk, ())),
+            sum(usage.state == shortage.State.CHECK for usage in tally.meals[meal.pk]),
             _when_text(meal, today),
         )
         if meal.planned_on is None:
@@ -207,11 +207,9 @@ def _stocked(line: Mapping[str, Any], usage: shortage.Usage) -> Stocked | None:
     return Stocked(usage.name, count, left, now_text, _before(usage), marks)
 
 
-def _lines(principal: Principal, meal: Meal) -> list[Line]:
-    """완료한 요리에는 지금 재고의 말이 없다."""
-    usages: Sequence[shortage.Usage | None] = [None] * len(meal.ingredients)
-    if meal.status == Meal.Status.LEFT:
-        usages = meal_shopping.tally(principal).meals[meal.pk]
+def _lines(meal: Meal, usages: Sequence[shortage.Usage] | None = None) -> list[Line]:
+    """`usages` 는 `meal` 과 같은 읽기에서 낸 것. 없으면(완료한 요리) 지금 재고의 말이 없다."""
+    said: Sequence[shortage.Usage | None] = usages or [None] * len(meal.ingredients)
     return [
         Line(
             line["name"],
@@ -219,7 +217,7 @@ def _lines(principal: Principal, meal: Meal) -> list[Line]:
             line.get("kcal"),
             None if usage is None else _stocked(line, usage),
         )
-        for line, usage in zip(meal.ingredients, usages, strict=True)
+        for line, usage in zip(meal.ingredients, said, strict=True)
     ]
 
 
@@ -230,12 +228,17 @@ def _page(
     drawer: Mapping[str, object] | None = None,
     status: int = 200,
 ) -> HttpResponse:
+    # 화면은 셈과 같은 읽기의 요리를 쓴다 — 받은 요리는 그사이 바뀌었거나 지워졌을 수 있다.
+    try:
+        meal, usages = meal_shopping.meal_with_usages(principal, meal.pk)
+    except NotFound:
+        return _gone(request)
     context = {
         "meal": meal,
         "left": meal.status == Meal.Status.LEFT,
         "when": _when_text(meal, localdate(now())),
         "recipe": meals.source_recipe(principal, meal),
-        "lines": _lines(principal, meal),
+        "lines": _lines(meal, usages),
         "steps": [steps.shown(step) for step in meal.steps],
         "drawer": drawer,
         "request_key": uuid4().hex,

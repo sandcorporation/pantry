@@ -21,7 +21,7 @@ from stock import records, services, steps
 from stock.kcal import per_serving
 from stock.models import Recipe
 from web import ingredient_rows, step_rows
-from web.forms import RecipeForm
+from web.forms import RecipeForm, renew_key
 from web.notices import SAVE_FAILED, tell
 from web.refusal import edit_screen
 
@@ -113,6 +113,7 @@ def _drawer(
 
 
 def _reject(form: RecipeForm, error: Conflict | services.ChangesRejected) -> None:
+    renew_key(form, error)
     if not error.fields:
         form.add_error(None, str(error))
         return
@@ -325,6 +326,9 @@ def delete(request: HttpRequest, recipe_id: int) -> HttpResponse:
         return redirect("recipe", recipe_id)
     except services.ChangesRejected:
         return _gone(request)
+    except Conflict as error:
+        tell(request, str(error), error=True)
+        return redirect("recipe", recipe_id)
     except DatabaseError:
         tell(request, SAVE_FAILED, error=True)
         return redirect("recipe", recipe_id)

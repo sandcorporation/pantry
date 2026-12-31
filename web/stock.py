@@ -25,7 +25,7 @@ from sandcorp_kit.perm.check import current_principal
 from stock import services
 from stock.batches import Saved
 from stock.models import Amount, StockItem, amount_text
-from web.forms import StockForm
+from web.forms import StockForm, renew_key
 from web.notices import SAVE_FAILED, tell
 from web.refusal import edit_screen
 from web.words import with_eul
@@ -164,6 +164,7 @@ def _expiry(data: Mapping[str, Any]) -> tuple[date | None, bool]:
 
 def _reject(form: StockForm, error: InvalidArgs | Conflict) -> None:
     """서비스가 거절한 까닭을 그 칸에 붙인다."""
+    renew_key(form, error)
     if not error.fields:
         form.add_error(None, str(error))
         return

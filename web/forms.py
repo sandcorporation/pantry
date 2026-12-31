@@ -1,9 +1,12 @@
 """화면 입력의 꼴만 본다. 재고의 규칙은 `stock.services` 가 본다."""
 
-from typing import Any
+from typing import Any, cast
+from uuid import uuid4
 
 from django import forms
+from django.http import QueryDict
 
+from stock.batches import RequestUndone
 from stock.models import Amount
 from stock.services import MAX_NAME, MAX_REQUEST_KEY, MAX_UNIT
 
@@ -14,6 +17,19 @@ DATE_MISSING = "날짜를 골라 주세요."
 def split_list(text: str) -> list[str]:
     """쉼표로 나눈 목록 칸."""
     return [part.strip() for part in text.split(",") if part.strip()]
+
+
+def key_after(error: Exception, key: str) -> str:
+    """거절한 폼을 다시 그릴 때 실을 요청 키. 되돌린 요청이라 거절했으면 새 키를 준다 — 옛 키로는
+    다시 눌러도 저장되지 않는다."""
+    return uuid4().hex if isinstance(error, RequestUndone) else key
+
+
+def renew_key(form: forms.Form, error: Exception) -> None:
+    """`key_after` 를 Django 폼에."""
+    data = cast(QueryDict, form.data).copy()  # 이 폼들은 `request.POST` 로 만든다
+    data["request_key"] = key_after(error, data.get("request_key", ""))
+    form.data = data
 
 
 class HomeForm(forms.Form):

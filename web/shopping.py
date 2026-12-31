@@ -24,7 +24,7 @@ from sandcorp_kit.perm.check import current_principal
 from stock import meal_shopping, services, shortage
 from stock.access import REFUSED, can_edit
 from stock.models import Amount, ShoppingItem, StockItem, amount_text
-from web.forms import BoughtForm, ShoppingForm
+from web.forms import BoughtForm, ShoppingForm, renew_key
 from web.meal_rows import meal_rows, refusal_text
 from web.notices import SAVE_FAILED, tell
 from web.refusal import edit_screen
@@ -377,6 +377,7 @@ def _gone(request: HttpRequest) -> HttpResponse:
 
 def _reject(form: ShoppingForm | BoughtForm, error: InvalidArgs | Conflict) -> None:
     """서비스가 거절한 까닭을 그 칸에 붙인다."""
+    renew_key(form, error)
     if not error.fields:
         form.add_error(None, str(error))
         return

@@ -96,6 +96,23 @@ def tally(principal: Principal) -> shortage.Tally:
     return _now(principal).tally
 
 
+def left_with_tally(principal: Principal) -> tuple[Sequence[Meal], shortage.Tally]:
+    """남음 상태 요리와 그 요리들로 낸 셈. 따로 읽으면 그사이 바뀐 요리와 어긋난다."""
+    now = _now(principal)
+    return now.meals, now.tally
+
+
+def meal_with_usages(
+    principal: Principal, meal_id: int
+) -> tuple[Meal, Sequence[shortage.Usage] | None]:
+    """요리 하나와 재료마다의 상태를 같은 읽기에서. 완료한 요리는 상태가 None, 없으면 NotFound."""
+    left, found = left_with_tally(principal)
+    for meal in left:
+        if meal.pk == meal_id:
+            return meal, found.meals[meal_id]
+    return meals.get_meal(principal, meal_id), None
+
+
 # ── 쓰기 ─────────────────────────────────────────────────────────────────────
 
 
