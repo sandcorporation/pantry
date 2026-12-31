@@ -221,7 +221,7 @@ def _sheet(
         and _fits(typed[cut.line], cut)
     }
     uses, _ = _uses(kept)
-    shown = completion.confirmation(principal, meal_id, uses) if uses else base
+    shown = base.with_uses(uses) if uses else base
     held = _holdings(principal)
     rows: list[Row] = []
     away: list[str] = []
@@ -489,16 +489,21 @@ def done(request: HttpRequest, meal_id: int) -> HttpResponse:
         return redirect("home")
     principal = current_principal(request)
     try:
-        meal = meals.get_meal(principal, meal_id)
+        return _done(request, principal, meal_id)
     except NotFound:
+        # 처음부터 없는 요리도, 화면을 만드는 사이에 지워진 요리도 같은 답이다.
         return _gone(request)
+
+
+def _done(request: HttpRequest, principal: Principal, meal_id: int) -> HttpResponse:
+    meal = meals.get_meal(principal, meal_id)
     if request.method == "POST":
         if request.POST.get("preview"):
             return _preview(request, principal, meal.pk)
         # 완료한 요리도 보낸다 — 같은 요청 키면 처음 결과가 나온다.
         return _save(request, principal, meal)
-    if meal.status != Meal.Status.LEFT:
-        return _already(request)
     sheet = _sheet(principal, meal.pk, {}, {}, {})
+    if sheet.meal.status != Meal.Status.LEFT:
+        return _already(request)
     sent = Sent(sheet.cooked_on.isoformat(), "0", "", uuid4().hex)
     return _drawer(request, principal, sheet, sent, {})

@@ -15,6 +15,7 @@ from sandcorp_kit.core.models import Tenant
 
 from config.tests.support import Idp, at_home, call, join, open_home, result, rpc
 from stock import batches, services
+from stock.models import Meal
 
 pytestmark = pytest.mark.django_db
 
@@ -373,6 +374,29 @@ def test_get_pantry_asks_the_database_the_same_however_many_meals(token: str) ->
     fill(2, 3, 4, 5)
 
     assert queries() == one
+
+
+def test_get_pantry_reads_the_meals_and_what_they_lack_together(token: str) -> None:
+    lines = (_line("물", NONE), _line("두부", _count("두부", 1, "모")))
+    _apply(token, _new("국", *lines))
+    turned = False
+
+    def turn_after_the_first_read(
+        execute: Any, sql: str, params: Any, many: bool, context: Any
+    ) -> Any:
+        nonlocal turned
+        result = execute(sql, params, many, context)
+        if not turned and sql.startswith("SELECT") and 'FROM "stock_meal"' in sql:
+            turned = True
+            row = Meal.objects.get()
+            Meal.objects.filter(pk=row.pk).update(ingredients=row.ingredients[::-1])
+        return result
+
+    with connection.execute_wrapper(turn_after_the_first_read):
+        meal = _pantry(token)["meals"][0]
+
+    assert turned
+    assert [line["name"] for line in meal["missing"]] == ["두부"]
 
 
 @pytest.mark.parametrize("who", ["read-only-connection", "reader"])

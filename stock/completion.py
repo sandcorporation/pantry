@@ -74,6 +74,12 @@ class Confirmation:
     seen: str
     # 해 먹은 날의 처음 값.
     cooked_on: date
+    # `cuts` 를 셈한 재고.
+    stock: Sequence[StockItem]
+
+    def with_uses(self, uses: Sequence[LineUsed]) -> Confirmation:
+        """같은 때의 요리와 재고에서 고친 값을 넣어 다시 셈한다."""
+        return replace(self, cuts=_cuts(self.meal, self.stock, uses, ()))
 
 
 def _default_day(meal: Meal) -> date:
@@ -151,6 +157,16 @@ def _checked(
     return lines, others
 
 
+def _cuts(
+    meal: Meal,
+    stock: Sequence[StockItem],
+    uses: Sequence[LineUsed],
+    extra: Sequence[ExtraUsed],
+) -> tuple[Cut, ...]:
+    lines, others = _checked(meal, uses, extra, {})
+    return cutting.plan(meal.ingredients, stock, lines, others)
+
+
 def confirmation(
     principal: Principal,
     meal_id: int,
@@ -161,13 +177,13 @@ def confirmation(
 
     틀린 값은 안 보낸 것으로 본다(저장할 때 거절한다). 완료한 요리인지는 `meal.status` 로 본다."""
     meal = get_meal(principal, meal_id)
-    lines, others = _checked(meal, uses, extra, {})
     stock = list(StockItem.objects.all())
     return Confirmation(
         meal=meal,
-        cuts=cutting.plan(meal.ingredients, stock, lines, others),
+        cuts=_cuts(meal, stock, uses, extra),
         seen=_seen(meal, stock),
         cooked_on=_default_day(meal),
+        stock=stock,
     )
 
 

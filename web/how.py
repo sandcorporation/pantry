@@ -37,7 +37,7 @@ def _page(
         "cook": cook,
         "meal": meal,
         "day": day_name(cook.cooked_on),
-        "lines": _lines(principal, meal),
+        "lines": _lines(meal),
         "steps": [steps.shown(step) for step in meal.steps],
         "drawer": drawer,
         # 서랍이 이 키를 보낸다.
