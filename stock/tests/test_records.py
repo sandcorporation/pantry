@@ -1,7 +1,7 @@
 """해 먹은 기록·레시피·집 정보: 재고와 같은 묶음으로 저장하고 되돌린다."""
 
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -101,7 +101,7 @@ def test_a_refused_use_saves_no_record(owner: Principal) -> None:
 
 def test_a_record_is_edited_removed_and_listed_newest_first(owner: Principal) -> None:
     today = localdate(clock.now())
-    _save(owner, services.AddCook(menu="된장찌개", cooked_on=today.replace(day=1)))
+    _save(owner, services.AddCook(menu="된장찌개", cooked_on=today - timedelta(days=1)))
     _save(owner, services.AddCook(menu="죽"))
     assert [c.menu for c in records.list_cooked(owner)] == ["죽", "된장찌개"]
     assert [c.menu for c in records.list_cooked(owner, since=today)] == ["죽"]
