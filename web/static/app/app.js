@@ -22,6 +22,16 @@
   var pointed = location.hash && document.getElementById(location.hash.slice(1));
   if ($("#notice") && !$("[autofocus]") && !pointed) focusTitle();
 
+  // 창 안에서 글자를 끌어 고르다 바깥에서 놓으면(또는 그 반대) 브라우저는 그 창을 누른 것으로 알린다.
+  // 누른 곳과 놓은 곳이 모두 바깥일 때만 바깥 누르기로 넘긴다.
+  var pressed, released;
+  document.addEventListener("mousedown", function (event) { pressed = event.target; }, true);
+  document.addEventListener("mouseup", function (event) { released = event.target; }, true);
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (target.nodeName === "DIALOG" && (pressed !== target || released !== target)) event.stopPropagation();
+  }, true);
+
   // 서랍: 모달로 띄우고, 닫으면 그 주소로 간다.
   var drawer = $("#drawer");
   if (drawer) {
